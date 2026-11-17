@@ -355,6 +355,7 @@ class DespachoController extends Controller
         $hasHoraEncierro = Cache::remember('col_info_op_hora_encierro', 86400, fn() => Schema::hasColumn('informacion_operativa', 'hora_encierro'));
         $hasHoraRealSalidaPatio = Cache::remember('col_info_op_hora_real_salida_patio', 86400, fn() => Schema::hasColumn('informacion_operativa', 'hora_real_salida_patio'));
         $hasHoraSalida = Cache::remember('col_info_op_hora_salida', 86400, fn() => Schema::hasColumn('informacion_operativa', 'hora_salida'));
+        $hasPatioNorte = Cache::remember('col_info_op_patio_norte', 86400, fn() => Schema::hasColumn('informacion_operativa', 'patio_norte'));
         $colSalidaPatio = $hasHoraRealSalidaPatio
             ? 'informacion_operativa.hora_real_salida_patio'
             : ($hasHoraSalida ? 'informacion_operativa.hora_salida as hora_real_salida_patio' : DB::raw('NULL as hora_real_salida_patio'));
@@ -387,6 +388,7 @@ class DespachoController extends Controller
                 'informacion_operativa.falla_reportada',
                 'informacion_operativa.diagnostico',
                 'informacion_operativa.transporte_patio_norte',
+                $hasPatioNorte ? 'informacion_operativa.patio_norte' : DB::raw('false as patio_norte'),
                 'informacion_operativa.mantenimiento_conductor',
                 'informacion_operativa.mantenimiento_tarjeton',
                 'informacion_operativa.mantenimiento_ruta',
@@ -607,6 +609,7 @@ class DespachoController extends Controller
                 'falla_reportada' => $unidad->falla_reportada,
                 'diagnostico' => $unidad->diagnostico,
                 'transporte_patio_norte' => $unidad->transporte_patio_norte,
+                'patio_norte' => filter_var($unidad->patio_norte ?? false, FILTER_VALIDATE_BOOLEAN),
                 'mantenimiento_conductor' => $unidad->mantenimiento_conductor,
                 'mantenimiento_tarjeton' => $unidad->mantenimiento_tarjeton,
                 'mantenimiento_ruta' => $unidad->mantenimiento_ruta,

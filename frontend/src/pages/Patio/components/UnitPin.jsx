@@ -5,27 +5,30 @@ const UnitPin = ({ unit, coords, angle, details, isHovered, onMouseEnter, onMous
   if (!coords) return null;
   const { top, left } = coords;
 
+  const isAnimating = Boolean(unit.phase);
+  const rotation = angle || 0;
+
   let scale = 1;
   let opacity = unit.opacity ?? 1;
-  const isMoving = unit.transitionState === 'entering' || unit.transitionState === 'exiting';
 
-  if (unit.transitionState === 'entering') {
+  if (unit.transitionState === 'exiting' && !unit.phase) {
     scale = 0.3;
     opacity = 0;
-  } else if (unit.transitionState === 'exiting') {
+  } else if (unit.transitionState === 'entering' && !unit.phase) {
     scale = 0.3;
     opacity = 0;
   }
 
-  const rotation = angle || 0;
   const transformStyle = `translate(-50%, -50%) scale(${scale}) rotate(${rotation}deg)`;
 
-  const transitionStyle = isMoving
-    ? `top 0.05s linear, left 0.05s linear, opacity 0.8s ease` // sin transform: la rotación ya viene suavizada del hook
-    : `top 1.2s cubic-bezier(0.25, 0.8, 0.25, 1),
-       left 1.2s cubic-bezier(0.25, 0.8, 0.25, 1),
-       transform 1.2s cubic-bezier(0.25, 0.8, 0.25, 1),
-       opacity 1.2s ease`;
+  // Cuando la unidad se mueve mediante requestAnimationFrame (unit.phase activo),
+  // transition DEBE ser 'none' para que la interpolación por frame sea 100% fluida
+  // y no pelee con el motor de transiciones CSS del navegador.
+  const transitionStyle = isAnimating
+    ? 'none'
+    : `top 0.8s cubic-bezier(0.25, 0.8, 0.25, 1),
+       left 0.8s cubic-bezier(0.25, 0.8, 0.25, 1),
+       opacity 0.4s ease`;
 
   return (
     <div
@@ -37,7 +40,7 @@ const UnitPin = ({ unit, coords, angle, details, isHovered, onMouseEnter, onMous
         transformOrigin: 'center center',
         opacity: opacity,
         transition: transitionStyle,
-        willChange: 'transform, top, left, opacity',
+        willChange: isAnimating ? 'transform, top, left' : 'auto',
       }}
       onMouseEnter={() => onMouseEnter(unit.numero_eco, unit.estatus)}
       onMouseLeave={onMouseLeave}
@@ -86,4 +89,4 @@ const UnitPin = ({ unit, coords, angle, details, isHovered, onMouseEnter, onMous
   );
 };
 
-export default UnitPin;
+export default React.memo(UnitPin);

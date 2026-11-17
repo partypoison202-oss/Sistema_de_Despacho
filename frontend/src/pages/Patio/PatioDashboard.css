@@ -158,7 +158,7 @@
 .floorplan-canvas {
   position: relative;
   width: 100%;
-  aspect-ratio: 1041 / 703;
+  aspect-ratio: 1024 / 684;
 }
 
 .floorplan-image {
@@ -211,7 +211,7 @@
   box-shadow: 0 2px 8px rgba(96, 26, 42, 0.3);
 }
 
-.fleet-tab.active.fleet-urbanus {
+.fleet-tab.active.fleet-urbanuss {
   background: #dc2626;
   color: #ffffff;
   box-shadow: 0 2px 8px rgba(220, 38, 38, 0.3);
@@ -331,8 +331,8 @@
 /* ====== PINES DE UNIDADES ====== */
 .unit-badge {
   position: absolute;
-  width: 28px;
-  height: 38px;
+  width: 18px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -344,13 +344,17 @@
   transition-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
+.unit-badge.hover-active {
+  z-index: 95;
+}
+
 .vehicle-shape {
   position: relative;
-  width: 20px;
-  height: 34px;
-  border-radius: 4px 4px 8px 8px;
+  width: 14px;
+  height: 25px;
+  border-radius: 3px 3px 6px 6px;
   border: 1.5px solid #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
   background: var(--vehicle-color, #3a7bd5);
 }
 
@@ -358,22 +362,23 @@
   content: '';
   position: absolute;
   top: -1px;
-  left: 2px;
-  width: 5px;
-  height: 5px;
+  left: 1.5px;
+  width: 3.5px;
+  height: 3.5px;
   background: #ffd54f;
   border-radius: 50%;
-  box-shadow: 11px 0 0 #ffd54f;
+  box-shadow: 7.5px 0 0 #ffd54f;
   z-index: 2;
 }
 
 /* Colores por flota */
-.fleet-urbanus .vehicle-shape { background: #dc2626 !important; }
+.fleet-urbanuss .vehicle-shape { background: #dc2626 !important; }
 .fleet-zafiro .vehicle-shape { background: #22c55e !important; }
 .fleet-vagoneta .vehicle-shape { background: #4b7a3e !important; }
 .fleet-orion .vehicle-shape { background: #166534 !important; }
 
-.unit-badge.status-reserva.state-idle .vehicle-shape {
+.unit-badge.status-reserva.state-idle .vehicle-shape,
+.unit-badge.status-operacion.state-idle .vehicle-shape {
   animation: resPulseLight 2s infinite;
 }
 .unit-badge.status-mantenimiento.state-idle .vehicle-shape {
@@ -388,15 +393,16 @@
   background: var(--cc-card-bg);
   border: 1px solid var(--cc-border);
   color: var(--cc-text);
-  font-size: 8px;
+  font-size: 7px;
   font-weight: 800;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
+  min-width: 15px;
+  height: 14px;
+  padding: 0 2px;
+  border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.14);
   z-index: 10;
   pointer-events: none;
 }
@@ -449,6 +455,35 @@
   border-style: solid;
   border-color: var(--cc-border) transparent transparent transparent;
   z-index: -1;
+}
+
+.unit-hover-tooltip.tooltip-below {
+  bottom: auto;
+  top: 130%;
+  animation: tooltipEntranceBelow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.unit-hover-tooltip.tooltip-below::after {
+  top: auto;
+  bottom: 100%;
+  border-color: transparent transparent var(--cc-card-bg) transparent;
+}
+
+.unit-hover-tooltip.tooltip-below::before {
+  top: auto;
+  bottom: 100%;
+  border-color: transparent transparent var(--cc-border) transparent;
+}
+
+@keyframes tooltipEntranceBelow {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .tooltip-header-row {
@@ -667,7 +702,7 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.06);
   flex-shrink: 0;
 }
-.legend-color.fleet-urbanus { background: #dc2626; }
+.legend-color.fleet-urbanuss { background: #dc2626; }
 .legend-color.fleet-zafiro { background: #22c55e; }
 .legend-color.fleet-vagoneta { background: #4b7a3e; }
 .legend-color.fleet-orion { background: #166534; }
@@ -801,4 +836,138 @@
     width: 12px;
     height: 12px;
   }
+}
+
+/* ====== BOTONES Y CONTROLES DE PRUEBA SECUENCIAL ====== */
+.test-seq-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(135deg, #1e3a8a, #2563eb);
+  color: #ffffff;
+  border: none;
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.35);
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.test-seq-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #1d4ed8, #1d4ed8);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.45);
+}
+
+.test-seq-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.test-seq-active-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f8fafc;
+  padding: 3px 6px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+.test-seq-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: #1e293b;
+  font-weight: 600;
+  padding: 2px 8px;
+  background: #ffffff;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+}
+
+.test-seq-counter {
+  color: #2563eb;
+  font-weight: 800;
+}
+
+.test-seq-label {
+  color: #334155;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pulse-amber-dot {
+  width: 8px;
+  height: 8px;
+  background-color: #f59e0b;
+  border-radius: 50%;
+  display: inline-block;
+  box-shadow: 0 0 0 rgba(245, 158, 11, 0.7);
+  animation: pulseAmber 1.4s infinite;
+}
+
+@keyframes pulseAmber {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
+  }
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+  }
+}
+
+.test-seq-btn-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.test-seq-btn-control.next-btn {
+  background: #3b82f6;
+  color: #ffffff;
+}
+
+.test-seq-btn-control.next-btn:hover {
+  background: #1d4ed8;
+}
+
+.test-seq-btn-control.stop-btn {
+  background: #fee2e2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+}
+
+.test-seq-btn-control.stop-btn:hover {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.test-seq-completed-badge {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #16a34a;
+  background: #dcfce7;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid #bbf7d0;
+  animation: fadeIn 0.3s ease;
 }
