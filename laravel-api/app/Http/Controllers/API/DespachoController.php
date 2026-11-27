@@ -2475,6 +2475,16 @@ class DespachoController extends Controller
                 ->whereDate('fecha_registro', '<', $hoy)
                 ->exists();
 
+            // INCIDENTE 27/11/2026 16:51: un `optimize:clear` borró la llave de caché y una sola fila vieja
+            // (ej. unidad en mantenimiento con fecha_registro anterior) bastó para re-ejecutar el cambio de día
+            // a media jornada, pisando la operación en vivo. Si el día ya arrancó, NUNCA se vuelve a hacer.
+            if ($esDiaAnterior && self::diaOperativoYaIniciado($hoy)) {
+                \Log::warning('Cambio de día automático OMITIDO: el día operativo '.$hoy.' ya está iniciado (programación inicial o actividad registrada).');
+                Cache::forever('cambio_dia_operativo_ejecutado_'.$hoy, true);
+
+                return;
+            }
+
             if ($esDiaAnterior) {
                 self::ejecutarCambioDiaAutomatico(false);
             } else {
@@ -2490,6 +2500,33 @@ class DespachoController extends Controller
             // Si el driver de caché no soporta locks o excede espera, el lock transaccional de Postgres protege igual
             \Log::warning('Aviso al adquirir Cache::lock en cambio de día (se usará lock de BD): '.$e->getMessage());
             $ejecutarConVerificacion();
+        }
+    }
+
+    /**
+     * Indica si el día operativo `$hoy` ya arrancó (tiene programación inicial o actividad registrada hoy).
+     * Solo se usa para bloquear el cambio de día AUTOMÁTICO disparado por peticiones web; el comando
+     * programado de las 00:00 (forzado) no depende de esta verificación.
+     * Ante cualquier error de BD asume `true` (lo más seguro es NO sobrescribir la operación en vivo).
+     */
+    private static function diaOperativoYaIniciado(string $hoy): bool
+    {
+        try {
+            if (Schema::hasTable('programacion_inicial')
+                && DB::table('programacion_inicial')->where('fecha', $hoy)->exists()) {
+                return true;
+            }
+
+            if (Schema::hasTable('bitacora_cambios_unidades')
+                && DB::table('bitacora_cambios_unidades')->whereDate('fecha', $hoy)->exists()) {
+                return true;
+            }
+
+            return false;
+        } catch (\Throwable $e) {
+            \Log::warning('No se pudo verificar si el día operativo ya inició (se asume que sí): '.$e->getMessage());
+
+            return true;
         }
     }
 
@@ -2532,7 +2569,7 @@ class DespachoController extends Controller
                     ->whereDate('fecha_registro', '<', $fechaHoy)
                     ->exists();
 
-                if (! $aunEsDiaAnterior) {
+                if (! $aunEsDiaAnterior || self::diaOperativoYaIniciado($fechaHoy)) {
                     DB::commit();
                     Cache::forever('cambio_dia_operativo_ejecutado_'.$fechaHoy, true);
                     return [
@@ -4604,51 +4641,18 @@ class DespachoController extends Controller
         $query = DB::table('unidades')
             ->leftJoin('transportes', 'unidades.transporte_id', '=', 'transportes.id');
 
-        $isPgsql = DB::getDriverName() === 'pgsql';
-
         if ($hasProgInicial) {
-            if ($isPgsql) {
-                // Blindaje de lectura en PostgreSQL: aunque existiera algún duplicado histórico, solo toma 1 registro por unidad
-                $query->leftJoinSub(
-                    DB::table('programacion_inicial')
-                        ->where('fecha', $fechaHoy)
-                        ->selectRaw('DISTINCT ON (unidad_id) *')
-                        ->orderBy('unidad_id')
-                        ->orderByDesc('id'),
-                    'programacion_inicial',
-                    'unidades.id',
-                    '=',
-                    'programacion_inicial.unidad_id'
-                );
-            } else {
-                $query->leftJoin('programacion_inicial', function ($join) use ($fechaHoy) {
-                    $join->on('unidades.id', '=', 'programacion_inicial.unidad_id')
-                        ->where('programacion_inicial.fecha', $fechaHoy);
-                });
-            }
-        }
-
-        if ($isPgsql) {
-            // Conserva hotfix de producción: toma exactamente 1 snapshot INICIO por unidad_id
-            $query->leftJoinSub(
-                DB::table('historial_operativo')
-                    ->where('fecha_historial', $fechaHoy)
-                    ->where('momento', 'INICIO')
-                    ->selectRaw('DISTINCT ON (unidad_id) *')
-                    ->orderBy('unidad_id')
-                    ->orderByDesc('id'),
-                'historial_operativo',
-                'unidades.id',
-                '=',
-                'historial_operativo.unidad_id'
-            );
-        } else {
-            $query->leftJoin('historial_operativo', function ($join) use ($fechaHoy) {
-                $join->on('unidades.id', '=', 'historial_operativo.unidad_id')
-                    ->where('historial_operativo.fecha_historial', $fechaHoy)
-                    ->where('historial_operativo.momento', 'INICIO');
+            $query->leftJoin('programacion_inicial', function ($join) use ($fechaHoy) {
+                $join->on('unidades.id', '=', 'programacion_inicial.unidad_id')
+                    ->where('programacion_inicial.fecha', $fechaHoy);
             });
         }
+
+        $query->leftJoin('historial_operativo', function ($join) use ($fechaHoy) {
+            $join->on('unidades.id', '=', 'historial_operativo.unidad_id')
+                ->where('historial_operativo.fecha_historial', $fechaHoy)
+                ->where('historial_operativo.momento', 'INICIO');
+        });
 
         $registros = $query
             ->select($columns)
