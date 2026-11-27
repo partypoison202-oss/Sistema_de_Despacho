@@ -2440,6 +2440,20 @@ class DespachoController extends Controller
 
     /**
      * Verifica y asegura que el cambio de día operativo se ejecute oportunamente.
+     *
+     * NOTA DE INCIDENTE (27/11/2026):
+     * Anteriormente este método carecía de bloqueo concurrente. Cuando varios usuarios o
+     * peticiones del frontend abrían el sistema al mismo segundo tras la medianoche
+     * (ej. 00:11:08 con 3 peticiones simultáneas), todas detectaban `$esDiaAnterior = true`
+     * antes de que la primera terminara y guardara el Cache, ejecutando `ejecutarCambioDiaAutomatico()`
+     * en paralelo y triplicando toda la flota (148 -> 444 registros) en `informacion_operativa`
+     * y duplicando `programacion_inicial` / `historial_operativo` INICIO (122 -> 244 registros).
+     *
+     * SOLUCIÓN (Doble Candado + Deduplicación):
+     * 1. Candado de aplicación con `Cache::lock` (espera hasta 15s a que termine quien ya inició).
+     * 2. Re-verificación del caché y de la BD al adquirir el candado.
+     * 3. Candado transaccional en PostgreSQL (`pg_advisory_xact_lock`) dentro de
+     *    `ejecutarCambioDiaAutomatico()` como segunda barrera infalible si falla o se limpia el caché.
      */
     public static function verificarYEjecutarCambioDiaAutomatico()
     {
@@ -2450,20 +2464,42 @@ class DespachoController extends Controller
             return;
         }
 
-        $esDiaAnterior = DB::table('informacion_operativa')
-            ->whereNotNull('fecha_registro')
-            ->whereDate('fecha_registro', '<', $hoy)
-            ->exists();
+        $ejecutarConVerificacion = function () use ($hoy) {
+            // Re-verificar caché por si otra petición concurrente ya completó el cambio mientras esperábamos
+            if (Cache::has('cambio_dia_operativo_ejecutado_'.$hoy)) {
+                return;
+            }
 
-        if ($esDiaAnterior) {
-            self::ejecutarCambioDiaAutomatico();
-        } else {
-            // El día de hoy ya está inicializado y vigente, cachear para evitar la consulta a la BD en cada petición
-            Cache::put('cambio_dia_operativo_ejecutado_'.$hoy, true, 300);
+            $esDiaAnterior = DB::table('informacion_operativa')
+                ->whereNotNull('fecha_registro')
+                ->whereDate('fecha_registro', '<', $hoy)
+                ->exists();
+
+            if ($esDiaAnterior) {
+                self::ejecutarCambioDiaAutomatico(false);
+            } else {
+                // El día de hoy ya está inicializado y vigente, cachear para evitar la consulta a la BD en cada petición
+                Cache::put('cambio_dia_operativo_ejecutado_'.$hoy, true, 300);
+            }
+        };
+
+        try {
+            $lock = Cache::lock('lock_cambio_dia_operativo_'.$hoy, 60);
+            $lock->block(15, $ejecutarConVerificacion);
+        } catch (\Throwable $e) {
+            // Si el driver de caché no soporta locks o excede espera, el lock transaccional de Postgres protege igual
+            \Log::warning('Aviso al adquirir Cache::lock en cambio de día (se usará lock de BD): '.$e->getMessage());
+            $ejecutarConVerificacion();
         }
     }
 
-    public static function ejecutarCambioDiaAutomatico()
+    /**
+     * Ejecuta el cambio de día operativo (reseteo limpio de patio/encierros y traslado de Día Siguiente).
+     *
+     * @param bool $forzar Si es `false` (llamado automático), verifica dentro de la transacción ya bloqueada
+     *                     que aún existan registros de días anteriores antes de borrar/insertar.
+     */
+    public static function ejecutarCambioDiaAutomatico(bool $forzar = true)
     {
         $now = Carbon::now('America/Mexico_City');
         $fechaHoy = $now->toDateString();
@@ -2474,6 +2510,37 @@ class DespachoController extends Controller
 
         try {
             DB::beginTransaction();
+
+            // Candado exclusivo a nivel de base de datos (PostgreSQL): garantiza que NUNCA corran dos
+            // cambios de día en el mismo segundo aunque el caché falle o haya múltiples workers PHP-FPM.
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(20261127)');
+            }
+
+            // Doble verificación atómica una vez adquirido el candado de BD (evita re-ejecución en paralelo)
+            if (! $forzar) {
+                if (Cache::has('cambio_dia_operativo_ejecutado_'.$fechaHoy)) {
+                    DB::commit();
+                    return [
+                        'status' => 'success',
+                        'message' => 'Cambio de día ya ejecutado previamente por otra petición concurrente.',
+                    ];
+                }
+
+                $aunEsDiaAnterior = DB::table('informacion_operativa')
+                    ->whereNotNull('fecha_registro')
+                    ->whereDate('fecha_registro', '<', $fechaHoy)
+                    ->exists();
+
+                if (! $aunEsDiaAnterior) {
+                    DB::commit();
+                    Cache::forever('cambio_dia_operativo_ejecutado_'.$fechaHoy, true);
+                    return [
+                        'status' => 'success',
+                        'message' => 'El día operativo actual ya estaba inicializado.',
+                    ];
+                }
+            }
 
             // 1. Identificar unidades bloqueadas en Mantenimiento o Percance (deben permanecer excluidas del reseteo)
             $unidadesBloqueadas = DB::table('informacion_operativa')
@@ -2493,7 +2560,27 @@ class DespachoController extends Controller
             }
 
             if ($sourceTable) {
-                $nuevosRegistros = DB::table($sourceTable)->get();
+                // Deduplicar por `unidad_id` al leer la tabla origen: si `informacion_operativa_manana`
+                // llegara con filas repetidas, conservamos únicamente la fila más completa por unidad.
+                $nuevosRegistrosRaw = DB::table($sourceTable)->orderBy('id', 'desc')->get();
+                $nuevosRegistros = $nuevosRegistrosRaw
+                    ->groupBy(fn ($r) => (int) ($r->unidad_id ?? 0))
+                    ->map(function ($grupo, $uId) {
+                        if ((int) $uId === 0 || $grupo->count() === 1) {
+                            return $grupo->first();
+                        }
+                        return $grupo->sortByDesc(function ($r) {
+                            $score = 0;
+                            $est = strtolower(trim((string) ($r->estatus ?? '')));
+                            if (in_array($est, ['mantenimiento', 'percance'])) { $score += 1000; }
+                            elseif ($est === 'operacion') { $score += 500; }
+                            if (!empty($r->ruta)) { $score += 100; }
+                            if (!empty($r->numero_tarjeton)) { $score += 100; }
+                            return [$score, (int) ($r->id ?? 0)];
+                        })->first();
+                    })
+                    ->values();
+
                 DB::table('informacion_operativa')->delete();
 
                 // Limpiar cualquier registro de encierro de hoy para garantizar que el nuevo día comience limpio
@@ -3926,38 +4013,78 @@ class DespachoController extends Controller
     public function obtenerDatosManana()
     {
         // Si la tabla de mañana está vacía, la inicializamos con la programación actual
+        // usando Cache::lock + candado transaccional en PostgreSQL y deduplicando por unidad_id
+        // para impedir inserciones dobles cuando múltiples usuarios abren "Día Siguiente" a la vez.
         if (DB::table('informacion_operativa_manana')->count() === 0) {
-            $hoy = DB::table('informacion_operativa')->get();
-            $targetCols = array_flip(Schema::getColumnListing('informacion_operativa_manana'));
-            $bulkInserts = [];
-            foreach ($hoy as $row) {
-                unset($row->id);
-                $arrayRow = (array) $row;
-                $insertRow = [];
-                foreach ($arrayRow as $key => $val) {
-                    if (isset($targetCols[$key])) {
-                        if (in_array($key, ['patio_norte', 'transporte_patio_norte', 'itinerario'])) {
-                            $insertRow[$key] = filter_var($val, FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false';
-                        } else {
-                            $insertRow[$key] = $val;
+            $inicializarManana = function () {
+                DB::transaction(function () {
+                    if (DB::getDriverName() === 'pgsql') {
+                        DB::statement('SELECT pg_advisory_xact_lock(20261128)');
+                    }
+
+                    // Re-verificar dentro de la transacción ya bloqueada
+                    if (DB::table('informacion_operativa_manana')->count() > 0) {
+                        return;
+                    }
+
+                    $hoyRaw = DB::table('informacion_operativa')->orderBy('id', 'desc')->get();
+                    $hoy = $hoyRaw
+                        ->groupBy(fn ($r) => (int) ($r->unidad_id ?? 0))
+                        ->map(function ($grupo, $uId) {
+                            if ((int) $uId === 0 || $grupo->count() === 1) {
+                                return $grupo->first();
+                            }
+                            return $grupo->sortByDesc(function ($r) {
+                                $score = 0;
+                                $est = strtolower(trim((string) ($r->estatus ?? '')));
+                                if (in_array($est, ['mantenimiento', 'percance'])) { $score += 1000; }
+                                elseif ($est === 'operacion') { $score += 500; }
+                                if (!empty($r->ruta)) { $score += 100; }
+                                if (!empty($r->numero_tarjeton)) { $score += 100; }
+                                return [$score, (int) ($r->id ?? 0)];
+                            })->first();
+                        })
+                        ->values();
+
+                    $targetCols = array_flip(Schema::getColumnListing('informacion_operativa_manana'));
+                    $bulkInserts = [];
+                    foreach ($hoy as $row) {
+                        unset($row->id);
+                        $arrayRow = (array) $row;
+                        $insertRow = [];
+                        foreach ($arrayRow as $key => $val) {
+                            if (isset($targetCols[$key])) {
+                                if (in_array($key, ['patio_norte', 'transporte_patio_norte', 'itinerario'])) {
+                                    $insertRow[$key] = filter_var($val, FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false';
+                                } else {
+                                    $insertRow[$key] = $val;
+                                }
+                            }
                         }
-                    }
-                }
 
-                // Evitar copiar el estatus de despachado/validado al día de mañana
-                if (array_key_exists('hora_real_salida_patio', $insertRow)) {
-                    $insertRow['hora_real_salida_patio'] = null;
-                }
-                if (array_key_exists('firma_base64', $insertRow)) {
-                    if (!in_array(strtolower(trim($insertRow['estatus'] ?? '')), ['mantenimiento', 'percance'])) {
-                        $insertRow['firma_base64'] = null;
-                    }
-                }
+                        // Evitar copiar el estatus de despachado/validado al día de mañana
+                        if (array_key_exists('hora_real_salida_patio', $insertRow)) {
+                            $insertRow['hora_real_salida_patio'] = null;
+                        }
+                        if (array_key_exists('firma_base64', $insertRow)) {
+                            if (!in_array(strtolower(trim($insertRow['estatus'] ?? '')), ['mantenimiento', 'percance'])) {
+                                $insertRow['firma_base64'] = null;
+                            }
+                        }
 
-                $bulkInserts[] = $insertRow;
-            }
-            foreach (array_chunk($bulkInserts, 100) as $chunk) {
-                DB::table('informacion_operativa_manana')->insert($chunk);
+                        $bulkInserts[] = $insertRow;
+                    }
+                    foreach (array_chunk($bulkInserts, 100) as $chunk) {
+                        DB::table('informacion_operativa_manana')->insert($chunk);
+                    }
+                });
+            };
+
+            try {
+                Cache::lock('lock_inicializar_operativa_manana', 30)->block(10, $inicializarManana);
+            } catch (\Throwable $e) {
+                \Log::warning('Aviso al adquirir Cache::lock en obtenerDatosManana (se usará lock de BD): '.$e->getMessage());
+                $inicializarManana();
             }
         }
 
@@ -4477,18 +4604,51 @@ class DespachoController extends Controller
         $query = DB::table('unidades')
             ->leftJoin('transportes', 'unidades.transporte_id', '=', 'transportes.id');
 
+        $isPgsql = DB::getDriverName() === 'pgsql';
+
         if ($hasProgInicial) {
-            $query->leftJoin('programacion_inicial', function ($join) use ($fechaHoy) {
-                $join->on('unidades.id', '=', 'programacion_inicial.unidad_id')
-                    ->where('programacion_inicial.fecha', $fechaHoy);
-            });
+            if ($isPgsql) {
+                // Blindaje de lectura en PostgreSQL: aunque existiera algún duplicado histórico, solo toma 1 registro por unidad
+                $query->leftJoinSub(
+                    DB::table('programacion_inicial')
+                        ->where('fecha', $fechaHoy)
+                        ->selectRaw('DISTINCT ON (unidad_id) *')
+                        ->orderBy('unidad_id')
+                        ->orderByDesc('id'),
+                    'programacion_inicial',
+                    'unidades.id',
+                    '=',
+                    'programacion_inicial.unidad_id'
+                );
+            } else {
+                $query->leftJoin('programacion_inicial', function ($join) use ($fechaHoy) {
+                    $join->on('unidades.id', '=', 'programacion_inicial.unidad_id')
+                        ->where('programacion_inicial.fecha', $fechaHoy);
+                });
+            }
         }
 
-        $query->leftJoin('historial_operativo', function ($join) use ($fechaHoy) {
-            $join->on('unidades.id', '=', 'historial_operativo.unidad_id')
-                ->where('historial_operativo.fecha_historial', $fechaHoy)
-                ->where('historial_operativo.momento', 'INICIO');
-        });
+        if ($isPgsql) {
+            // Conserva hotfix de producción: toma exactamente 1 snapshot INICIO por unidad_id
+            $query->leftJoinSub(
+                DB::table('historial_operativo')
+                    ->where('fecha_historial', $fechaHoy)
+                    ->where('momento', 'INICIO')
+                    ->selectRaw('DISTINCT ON (unidad_id) *')
+                    ->orderBy('unidad_id')
+                    ->orderByDesc('id'),
+                'historial_operativo',
+                'unidades.id',
+                '=',
+                'historial_operativo.unidad_id'
+            );
+        } else {
+            $query->leftJoin('historial_operativo', function ($join) use ($fechaHoy) {
+                $join->on('unidades.id', '=', 'historial_operativo.unidad_id')
+                    ->where('historial_operativo.fecha_historial', $fechaHoy)
+                    ->where('historial_operativo.momento', 'INICIO');
+            });
+        }
 
         $registros = $query
             ->select($columns)
@@ -7911,6 +8071,11 @@ class DespachoController extends Controller
 
         try {
             DB::beginTransaction();
+
+            // Candado exclusivo en PostgreSQL: evita duplicación si se hace doble clic o suben dos Excels simultáneos
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement('SELECT pg_advisory_xact_lock(20261129)');
+            }
 
             // Solo afecta 'manana'
             DB::table('informacion_operativa_manana')->delete();
