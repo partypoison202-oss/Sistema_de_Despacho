@@ -16,6 +16,35 @@ use Illuminate\Validation\ValidationException;
 
 class DespachoController extends Controller
 {
+    private static array $schemaMetaCache = [];
+
+    private static function hasCol(string $table, string $column): bool
+    {
+        $key = "col_{$table}_{$column}";
+        if (!array_key_exists($key, self::$schemaMetaCache)) {
+            self::$schemaMetaCache[$key] = (bool) Cache::remember($key, 86400, fn () => Schema::hasColumn($table, $column));
+        }
+        return self::$schemaMetaCache[$key];
+    }
+
+    private static function hasTbl(string $table): bool
+    {
+        $key = "tbl_{$table}";
+        if (!array_key_exists($key, self::$schemaMetaCache)) {
+            self::$schemaMetaCache[$key] = (bool) Cache::remember($key, 86400, fn () => Schema::hasTable($table));
+        }
+        return self::$schemaMetaCache[$key];
+    }
+
+    private static function getCols(string $table): array
+    {
+        $key = "cols_list_{$table}";
+        if (!array_key_exists($key, self::$schemaMetaCache)) {
+            self::$schemaMetaCache[$key] = Cache::remember($key, 86400, fn () => Schema::getColumnListing($table));
+        }
+        return self::$schemaMetaCache[$key];
+    }
+
     /**
      * Retorna la versión actual del estado de unidades para sincronización en tiempo real.
      */
@@ -1182,8 +1211,12 @@ class DespachoController extends Controller
         $creados = 0;
         $errores = [];
 
-        DB::table('conductores')->update(['estado_servicio' => 'disponible']);
-        DB::table('maniobristas')->update(['estado_servicio' => 'disponible']);
+        try {
+            DB::table('conductores')->update(['estado_servicio' => 'disponible']);
+            DB::table('maniobristas')->update(['estado_servicio' => 'disponible']);
+        } catch (\Throwable $e) {
+            \Log::warning('actualizar: fallo reseteando estado_servicio: '.$e->getMessage());
+        }
 
         $targetCols = array_flip(Schema::getColumnListing('informacion_operativa'));
 
@@ -1555,7 +1588,7 @@ class DespachoController extends Controller
                         ->where('id', $registroId)
                         ->update($updateFiltered);
                     $actualizados++;
-                } catch (\Exception $e) {
+                } catch (\Throwable $e) {
                     \Log::error("Fallo individual de actualización en ID {$registroId}: ".$e->getMessage());
                     $errores[] = "Error al actualizar ECO {$numeroEcoClean}: ".$e->getMessage();
                 }
@@ -1580,50 +1613,54 @@ class DespachoController extends Controller
                     } catch (\Throwable $th) {
                         \Log::warning('Error registrando bitácora creación en actualizar: '.$th->getMessage());
                     }
-                } catch (\Exception $e) {
+                } catch (\Throwable $e) {
                     \Log::error("Fallo individual de creación para ECO {$numeroEcoClean}: ".$e->getMessage());
                     $errores[] = "Error al crear ECO {$numeroEcoClean}: ".$e->getMessage();
                 }
             }
         }
 
-        if ($parcial) {
-            // El payload solo trae unidades modificadas: recalcular quién está en servicio con TODA la tabla,
-            // para no marcar como disponibles a los conductores de unidades que no se enviaron.
-            $registrosServicio = DB::table('informacion_operativa')
-                ->select('numero_tarjeton', 'relevo_tarjeton', 'tarjeton_maniobrista')
-                ->get();
-            foreach ($registrosServicio as $rs) {
-                foreach ([$rs->numero_tarjeton, $rs->relevo_tarjeton] as $t) {
-                    $t = trim((string) $t);
-                    if ($t === '') {
-                        continue;
+        try {
+            if ($parcial) {
+                // El payload solo trae unidades modificadas: recalcular quién está en servicio con TODA la tabla,
+                // para no marcar como disponibles a los conductores de unidades que no se enviaron.
+                $registrosServicio = DB::table('informacion_operativa')
+                    ->select('numero_tarjeton', 'relevo_tarjeton', 'tarjeton_maniobrista')
+                    ->get();
+                foreach ($registrosServicio as $rs) {
+                    foreach ([$rs->numero_tarjeton, $rs->relevo_tarjeton] as $t) {
+                        $t = trim((string) $t);
+                        if ($t === '') {
+                            continue;
+                        }
+                        $cat = $conductoresMap->get($t) ?? $conductoresMap->get(ltrim($t, '0')) ?? $conductoresMap->get(str_pad(ltrim($t, '0'), 4, '0', STR_PAD_LEFT));
+                        if ($cat) {
+                            $tarjetonesEnServicio[] = $cat->tarjeton;
+                        }
                     }
-                    $cat = $conductoresMap->get($t) ?? $conductoresMap->get(ltrim($t, '0')) ?? $conductoresMap->get(str_pad(ltrim($t, '0'), 4, '0', STR_PAD_LEFT));
-                    if ($cat) {
-                        $tarjetonesEnServicio[] = $cat->tarjeton;
-                    }
-                }
-                $tm = trim((string) $rs->tarjeton_maniobrista);
-                if ($tm !== '') {
-                    $catM = $maniobristasMap->get($tm) ?? $maniobristasMap->get(ltrim($tm, '0')) ?? $maniobristasMap->get(str_pad(ltrim($tm, '0'), 4, '0', STR_PAD_LEFT));
-                    if ($catM) {
-                        $maniobristasEnServicio[] = $catM->tarjeton;
+                    $tm = trim((string) $rs->tarjeton_maniobrista);
+                    if ($tm !== '') {
+                        $catM = $maniobristasMap->get($tm) ?? $maniobristasMap->get(ltrim($tm, '0')) ?? $maniobristasMap->get(str_pad(ltrim($tm, '0'), 4, '0', STR_PAD_LEFT));
+                        if ($catM) {
+                            $maniobristasEnServicio[] = $catM->tarjeton;
+                        }
                     }
                 }
             }
-        }
 
-        if (! empty($tarjetonesEnServicio)) {
-            DB::table('conductores')
-                ->whereIn('tarjeton', array_unique($tarjetonesEnServicio))
-                ->update(['estado_servicio' => 'en_servicio']);
-        }
+            if (! empty($tarjetonesEnServicio)) {
+                DB::table('conductores')
+                    ->whereIn('tarjeton', array_unique($tarjetonesEnServicio))
+                    ->update(['estado_servicio' => 'en_servicio']);
+            }
 
-        if (! empty($maniobristasEnServicio)) {
-            DB::table('maniobristas')
-                ->whereIn('tarjeton', array_unique($maniobristasEnServicio))
-                ->update(['estado_servicio' => 'en_servicio']);
+            if (! empty($maniobristasEnServicio)) {
+                DB::table('maniobristas')
+                    ->whereIn('tarjeton', array_unique($maniobristasEnServicio))
+                    ->update(['estado_servicio' => 'en_servicio']);
+            }
+        } catch (\Throwable $e) {
+            \Log::warning('actualizar: fallo recalculando estado_servicio: '.$e->getMessage());
         }
 
         $eliminados = 0;
@@ -1656,10 +1693,22 @@ class DespachoController extends Controller
         }
 
         // Asegurar snapshot de inicio únicamente si aún no existe, sin sobrescribir el congelado del cambio de día operativo
-        BitacoraHelper::ensureInicioSnapshot(false);
-
-        self::procesarEncierrosAutomaticos();
-        SyncService::notifyChange();
+        // Tareas secundarias: si fallan no deben invalidar un guardado que ya se realizó.
+        try {
+            BitacoraHelper::ensureInicioSnapshot(false);
+        } catch (\Throwable $e) {
+            \Log::warning('actualizar: fallo ensureInicioSnapshot: '.$e->getMessage());
+        }
+        try {
+            self::procesarEncierrosAutomaticos();
+        } catch (\Throwable $e) {
+            \Log::warning('actualizar: fallo procesarEncierrosAutomaticos: '.$e->getMessage());
+        }
+        try {
+            SyncService::notifyChange();
+        } catch (\Throwable $e) {
+            \Log::warning('actualizar: fallo SyncService::notifyChange: '.$e->getMessage());
+        }
 
         if (count($errores) > 0) {
             return response()->json([
@@ -1947,23 +1996,24 @@ class DespachoController extends Controller
                 $data['itinerario'] = 'false';
                 $data['hora_incorporacion'] = null;
                 $data['hora_desincorporacion'] = null;
-                $prevInfo = $infoOperativaRegistros->get($unidad->id);
+                $prevInfo = $infoOperativaMananaRegistros->get($unidad->id);
+                $prevHoy = $infoOperativaHoyRegistros->get($unidad->id);
                 $data['falla'] = (isset($fila['FALLA']) && trim((string)$fila['FALLA']) !== '')
                     ? trim((string)$fila['FALLA'])
                     : null;
                 $data['ciclo'] = null;
                 $data['motivo'] = (isset($fila['MOTIVO']) && trim((string)$fila['MOTIVO']) !== '')
                     ? trim((string)$fila['MOTIVO'])
-                    : ($prevInfo->motivo ?? null);
+                    : ($prevInfo->motivo ?? ($prevHoy->motivo ?? null));
                 $data['motivo_estatus'] = (isset($fila['MOTIVO_ESTATUS']) && trim((string)$fila['MOTIVO_ESTATUS']) !== '')
                     ? trim((string)$fila['MOTIVO_ESTATUS'])
-                    : ($prevInfo->motivo_estatus ?? null);
+                    : ($prevInfo->motivo_estatus ?? ($prevHoy->motivo_estatus ?? null));
                 $data['mantenimiento_ruta'] = (isset($fila['MANTENIMIENTO_RUTA']) && trim((string)$fila['MANTENIMIENTO_RUTA']) !== '')
                     ? trim((string)$fila['MANTENIMIENTO_RUTA'])
-                    : ($prevInfo->mantenimiento_ruta ?? null);
+                    : ($prevInfo->mantenimiento_ruta ?? ($prevHoy->mantenimiento_ruta ?? null));
                 $data['mantenimiento_corrida'] = (isset($fila['MANTENIMIENTO_CORRIDA']) && trim((string)$fila['MANTENIMIENTO_CORRIDA']) !== '')
                     ? trim((string)$fila['MANTENIMIENTO_CORRIDA'])
-                    : ($prevInfo->mantenimiento_corrida ?? null);
+                    : ($prevInfo->mantenimiento_corrida ?? ($prevHoy->mantenimiento_corrida ?? null));
             } elseif (in_array(strtolower($data['estatus']), ['mantenimiento', 'percance'])) {
                 $data['ruta'] = '';
                 $data['numero_tarjeton'] = '';
@@ -2043,7 +2093,7 @@ class DespachoController extends Controller
                         ->where('id', $registroId)
                         ->update($updateFiltered);
                     $actualizados++;
-                } catch (\Exception $e) {
+                } catch (\Throwable $e) {
                     \Log::error("Fallo individual actualización MANANA ID {$registroId}: ".$e->getMessage());
                     $errores[] = "Error al actualizar ECO {$numeroEcoClean}: ".$e->getMessage();
                 }
@@ -2056,7 +2106,7 @@ class DespachoController extends Controller
                     $insertFiltered = array_intersect_key($data, $mananaCols);
                     DB::table('informacion_operativa_manana')->insert($insertFiltered);
                     $creados++;
-                } catch (\Exception $e) {
+                } catch (\Throwable $e) {
                     \Log::error("Fallo individual creación MANANA ECO {$numeroEcoClean}: ".$e->getMessage());
                     $errores[] = "Error al crear ECO {$numeroEcoClean}: ".$e->getMessage();
                 }
@@ -2361,23 +2411,24 @@ class DespachoController extends Controller
                 $data['itinerario'] = 'false';
                 $data['hora_incorporacion'] = null;
                 $data['hora_desincorporacion'] = null;
-                $prevInfo = $infoOperativaRegistros->get($unidad->id);
+                $prevInfo = $infoOperativaEspecificoRegistros->get($unidad->id);
+                $prevHoy = $infoOperativaHoyRegistros->get($unidad->id);
                 $data['falla'] = (isset($fila['FALLA']) && trim((string)$fila['FALLA']) !== '')
                     ? trim((string)$fila['FALLA'])
                     : null;
                 $data['ciclo'] = null;
                 $data['motivo'] = (isset($fila['MOTIVO']) && trim((string)$fila['MOTIVO']) !== '')
                     ? trim((string)$fila['MOTIVO'])
-                    : ($prevInfo->motivo ?? null);
+                    : ($prevInfo->motivo ?? ($prevHoy->motivo ?? null));
                 $data['motivo_estatus'] = (isset($fila['MOTIVO_ESTATUS']) && trim((string)$fila['MOTIVO_ESTATUS']) !== '')
                     ? trim((string)$fila['MOTIVO_ESTATUS'])
-                    : ($prevInfo->motivo_estatus ?? null);
+                    : ($prevInfo->motivo_estatus ?? ($prevHoy->motivo_estatus ?? null));
                 $data['mantenimiento_ruta'] = (isset($fila['MANTENIMIENTO_RUTA']) && trim((string)$fila['MANTENIMIENTO_RUTA']) !== '')
                     ? trim((string)$fila['MANTENIMIENTO_RUTA'])
-                    : ($prevInfo->mantenimiento_ruta ?? null);
+                    : ($prevInfo->mantenimiento_ruta ?? ($prevHoy->mantenimiento_ruta ?? null));
                 $data['mantenimiento_corrida'] = (isset($fila['MANTENIMIENTO_CORRIDA']) && trim((string)$fila['MANTENIMIENTO_CORRIDA']) !== '')
                     ? trim((string)$fila['MANTENIMIENTO_CORRIDA'])
-                    : ($prevInfo->mantenimiento_corrida ?? null);
+                    : ($prevInfo->mantenimiento_corrida ?? ($prevHoy->mantenimiento_corrida ?? null));
             } elseif (in_array(strtolower($data['estatus']), ['mantenimiento', 'percance'])) {
                 $data['ruta'] = '';
                 $data['numero_tarjeton'] = '';
@@ -2457,7 +2508,7 @@ class DespachoController extends Controller
                         ->where('id', $registroId)
                         ->update($updateFiltered);
                     $actualizados++;
-                } catch (\Exception $e) {
+                } catch (\Throwable $e) {
                     \Log::error("Fallo individual actualización {$dia} ID {$registroId}: ".$e->getMessage());
                     $errores[] = "Error al actualizar ECO {$numeroEcoClean}: ".$e->getMessage();
                 }
@@ -2470,7 +2521,7 @@ class DespachoController extends Controller
                     $insertFiltered = array_intersect_key($data, $festivoCols);
                     DB::table($tableName)->insert($insertFiltered);
                     $creados++;
-                } catch (\Exception $e) {
+                } catch (\Throwable $e) {
                     \Log::error("Fallo individual creación {$dia} ECO {$numeroEcoClean}: ".$e->getMessage());
                     $errores[] = "Error al crear ECO {$numeroEcoClean}: ".$e->getMessage();
                 }
@@ -3855,11 +3906,11 @@ class DespachoController extends Controller
 
         self::procesarEncierrosAutomaticos();
 
-        $hasRelevo = Schema::hasColumn('informacion_operativa', 'relevo_tarjeton');
-        $hasHoraEncierro = Schema::hasColumn('informacion_operativa', 'hora_encierro');
-        $hasNuevaHoraAcople = Schema::hasColumn('informacion_operativa', 'nueva_hora_acople');
-        $hasHoraRealSalidaPatio = Schema::hasColumn('informacion_operativa', 'hora_real_salida_patio');
-        $hasHoraSalida = Schema::hasColumn('informacion_operativa', 'hora_salida');
+        $hasRelevo = self::hasCol('informacion_operativa', 'relevo_tarjeton');
+        $hasHoraEncierro = self::hasCol('informacion_operativa', 'hora_encierro');
+        $hasNuevaHoraAcople = self::hasCol('informacion_operativa', 'nueva_hora_acople');
+        $hasHoraRealSalidaPatio = self::hasCol('informacion_operativa', 'hora_real_salida_patio');
+        $hasHoraSalida = self::hasCol('informacion_operativa', 'hora_salida');
 
         $colSalidaPatio = $hasHoraRealSalidaPatio
             ? 'informacion_operativa.hora_real_salida_patio'
@@ -4102,10 +4153,10 @@ class DespachoController extends Controller
             }
         }
 
-        $hasRelevo = Schema::hasColumn('informacion_operativa_manana', 'relevo_tarjeton');
-        $hasHoraEncierro = Schema::hasColumn('informacion_operativa_manana', 'hora_encierro');
-        $hasHoraRealSalidaPatio = Schema::hasColumn('informacion_operativa_manana', 'hora_real_salida_patio');
-        $hasHoraSalida = Schema::hasColumn('informacion_operativa_manana', 'hora_salida');
+        $hasRelevo = self::hasCol('informacion_operativa_manana', 'relevo_tarjeton');
+        $hasHoraEncierro = self::hasCol('informacion_operativa_manana', 'hora_encierro');
+        $hasHoraRealSalidaPatio = self::hasCol('informacion_operativa_manana', 'hora_real_salida_patio');
+        $hasHoraSalida = self::hasCol('informacion_operativa_manana', 'hora_salida');
 
         $colSalidaPatio = $hasHoraRealSalidaPatio
             ? 'informacion_operativa_manana.hora_real_salida_patio'
@@ -4239,10 +4290,10 @@ class DespachoController extends Controller
             }
         }
 
-        $hasRelevo = Schema::hasColumn($tableName, 'relevo_tarjeton');
-        $hasHoraEncierro = Schema::hasColumn($tableName, 'hora_encierro');
-        $hasHoraRealSalidaPatio = Schema::hasColumn($tableName, 'hora_real_salida_patio');
-        $hasHoraSalida = Schema::hasColumn($tableName, 'hora_salida');
+        $hasRelevo = self::hasCol($tableName, 'relevo_tarjeton');
+        $hasHoraEncierro = self::hasCol($tableName, 'hora_encierro');
+        $hasHoraRealSalidaPatio = self::hasCol($tableName, 'hora_real_salida_patio');
+        $hasHoraSalida = self::hasCol($tableName, 'hora_salida');
 
         $colSalidaPatio = $hasHoraRealSalidaPatio
             ? "{$tableName}.hora_real_salida_patio"
@@ -4540,8 +4591,8 @@ class DespachoController extends Controller
         // Asegurar que exista el snapshot si se consulta
         BitacoraHelper::ensureInicioSnapshot();
 
-        $hasProgInicial = Schema::hasTable('programacion_inicial');
-        $hasProgCols = $hasProgInicial ? array_flip(Schema::getColumnListing('programacion_inicial')) : [];
+        $hasProgInicial = self::hasTbl('programacion_inicial');
+        $hasProgCols = $hasProgInicial ? array_flip(self::getCols('programacion_inicial')) : [];
 
         $progInicialCount = $hasProgInicial 
             ? DB::table('programacion_inicial')->where('fecha', $fechaHoy)->count() 
@@ -4565,24 +4616,24 @@ class DespachoController extends Controller
             DB::raw('COALESCE(' . ($hasProgInicial ? 'programacion_inicial.motivo_estatus, ' : '') . 'historial_operativo.motivo_estatus) as motivo_estatus'),
         ];
 
-        $hasManiobrista = Schema::hasColumn('historial_operativo', 'tarjeton_maniobrista');
+        $hasManiobrista = self::hasCol('historial_operativo', 'tarjeton_maniobrista');
         if ($hasManiobrista) {
             $columns[] = 'historial_operativo.tarjeton_maniobrista';
             $columns[] = 'historial_operativo.nombre_maniobrista';
         }
 
-        $hasHoraSalidaPatio = Schema::hasColumn('historial_operativo', 'hora_salida_patio');
+        $hasHoraSalidaPatio = self::hasCol('historial_operativo', 'hora_salida_patio');
         if ($hasHoraSalidaPatio) {
             $columns[] = DB::raw('COALESCE(' . (isset($hasProgCols['hora_salida_patio']) ? 'programacion_inicial.hora_salida_patio, ' : '') . 'historial_operativo.hora_salida_patio) as hora_salida_patio');
         }
 
-        $hasAcople = Schema::hasColumn('historial_operativo', 'acople');
+        $hasAcople = self::hasCol('historial_operativo', 'acople');
         if ($hasAcople) {
             $columns[] = DB::raw('COALESCE(' . (isset($hasProgCols['acople']) ? 'programacion_inicial.acople, ' : '') . 'historial_operativo.acople) as acople');
         }
 
-        $hasHoraRealSalida = Schema::hasColumn('historial_operativo', 'hora_real_salida_patio');
-        $hasHoraSalidaLegacy = Schema::hasColumn('historial_operativo', 'hora_salida');
+        $hasHoraRealSalida = self::hasCol('historial_operativo', 'hora_real_salida_patio');
+        $hasHoraSalidaLegacy = self::hasCol('historial_operativo', 'hora_salida');
         $hasHoraSalida = $hasHoraRealSalida || $hasHoraSalidaLegacy;
         if ($hasHoraRealSalida) {
             $columns[] = DB::raw('COALESCE(' . (isset($hasProgCols['hora_real_salida_patio']) ? 'programacion_inicial.hora_real_salida_patio, ' : '') . 'historial_operativo.hora_real_salida_patio) as hora_real_salida_patio');
@@ -4590,27 +4641,27 @@ class DespachoController extends Controller
             $columns[] = DB::raw('COALESCE(' . (isset($hasProgCols['hora_real_salida_patio']) ? 'programacion_inicial.hora_real_salida_patio, ' : '') . 'historial_operativo.hora_salida) as hora_real_salida_patio');
         }
 
-        $hasPatioNorte = Schema::hasColumn('historial_operativo', 'patio_norte');
+        $hasPatioNorte = self::hasCol('historial_operativo', 'patio_norte');
         if ($hasPatioNorte) {
             $columns[] = DB::raw('COALESCE(' . (isset($hasProgCols['patio_norte']) ? 'CAST(programacion_inicial.patio_norte AS VARCHAR), ' : '') . 'CAST(historial_operativo.patio_norte AS VARCHAR)) as patio_norte');
         }
 
-        $hasItinerario = Schema::hasColumn('historial_operativo', 'itinerario');
+        $hasItinerario = self::hasCol('historial_operativo', 'itinerario');
         if ($hasItinerario) {
             $columns[] = DB::raw('COALESCE(' . (isset($hasProgCols['itinerario']) ? 'CAST(programacion_inicial.itinerario AS VARCHAR), ' : '') . 'CAST(historial_operativo.itinerario AS VARCHAR)) as itinerario');
         }
 
-        $hasHoraIncorp = Schema::hasColumn('historial_operativo', 'hora_incorporacion');
+        $hasHoraIncorp = self::hasCol('historial_operativo', 'hora_incorporacion');
         if ($hasHoraIncorp) {
             $columns[] = DB::raw('COALESCE(' . (isset($hasProgCols['hora_incorporacion']) ? 'programacion_inicial.hora_incorporacion, ' : '') . 'historial_operativo.hora_incorporacion) as hora_incorporacion');
         }
 
-        $hasHoraDesinc = Schema::hasColumn('historial_operativo', 'hora_desincorporacion');
+        $hasHoraDesinc = self::hasCol('historial_operativo', 'hora_desincorporacion');
         if ($hasHoraDesinc) {
             $columns[] = DB::raw('COALESCE(' . (isset($hasProgCols['hora_desincorporacion']) ? 'programacion_inicial.hora_desincorporacion, ' : '') . 'historial_operativo.hora_desincorporacion) as hora_desincorporacion');
         }
 
-        $hasHoraEncierro = Schema::hasColumn('historial_operativo', 'hora_encierro');
+        $hasHoraEncierro = self::hasCol('historial_operativo', 'hora_encierro');
         if ($hasHoraEncierro) {
             $columns[] = DB::raw('COALESCE(' . (isset($hasProgCols['hora_encierro']) ? 'programacion_inicial.hora_encierro, ' : '') . 'historial_operativo.hora_encierro) as hora_encierro');
         }
@@ -5260,13 +5311,13 @@ class DespachoController extends Controller
      */
     public static function procesarEncierrosAutomaticos()
     {
-        $lockKey = 'procesar_encierros_auto_cooldown';
-        if (Cache::has($lockKey)) {
-            return 0;
-        }
-        Cache::put($lockKey, true, 45);
-
         try {
+            $lockKey = 'procesar_encierros_auto_cooldown';
+            if (Cache::has($lockKey)) {
+                return 0;
+            }
+            Cache::put($lockKey, true, 45);
+
             $now = Carbon::now('America/Mexico_City');
             $horaActual = $now->format('H:i');
             $fechaHoy = $now->toDateString();
@@ -5495,7 +5546,7 @@ class DespachoController extends Controller
             }
 
             return $encerradasCount;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             \Log::error('Error en procesarEncierrosAutomaticos: ' . $e->getMessage());
             return 0;
         }
