@@ -3,6 +3,7 @@ import React, { useState, useEffect, useMemo, useContext } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { transportModules } from '../../config/transportModules';
 import Header from '../../components/Header/Header';
+import PantallaCargaAcotma from '../../components/PantallaCarga/PantallaCargaAcotma';
 import LocalSearchBar from '../../components/LocalSearchBar/LocalSearchBar';
 import UnitSelector from './componentsdetalleunidad/UnitSelector';
 import RutaSelector from '../../components/RutaSelector/RutaSelectorUnified';
@@ -11,7 +12,6 @@ import UnitInfoPanel from './componentsdetalleunidad/UnitInfoPanel';
 import './DetalleUnidad.css';
 import API_BASE from '../../config/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import CONDUCTORES from '../../data/conductores';
 import Swal from 'sweetalert2';
 import { normalizeRuta, normalizeRutaClave } from '../../utils/rutaUtils';
 import { AuthContext } from '../../context/AuthContext';
@@ -111,8 +111,8 @@ export default function DetalleUnidad() {
       const timeMatch = doneTime.toString().match(/\d{2}:\d{2}/);
       const timeStr = timeMatch ? timeMatch[0] : (doneTime.length >= 5 ? doneTime.substring(0, 5) : doneTime);
       const parts = timeStr.split(':');
-      const hDone = parseInt(parts[0]) || 0;
-      const mDone = parseInt(parts[1]) || 0;
+      const hDone = Number.parseInt(parts[0], 10) || 0;
+      const mDone = Number.parseInt(parts[1], 10) || 0;
       
       targetTime = new Date();
       targetTime.setHours(hDone, mDone, 0, 0);
@@ -481,11 +481,10 @@ export default function DetalleUnidad() {
           if (!res.ok) throw new Error('Error en peticion');
           return res.json();
         },
-        staleTime: 60000,
+        staleTime: 0,
       });
 
       if (resultado.status === 'success') {
-        const datosGenerales = resultado.unidad || {};
         setDatosOperativos({
           conductor: resultado.conductor || 'No reportado hoy',
           ruta: resultado.ruta || 'Sin ruta',
@@ -497,6 +496,7 @@ export default function DetalleUnidad() {
           motivo: resultado.motivo || '',
           horaSalidaPatio: resultado.hora_salida_patio || '',
           acople: resultado.acople || '',
+          nuevaHoraAcople: resultado.nueva_hora_acople || '',
         });
         setFallaTexto(resultado.falla || '');
         setSelectedEstado(resultado.estatus || unidadSeleccionada.estado || 'operacion');
@@ -512,6 +512,7 @@ export default function DetalleUnidad() {
           motivo: '',
           horaSalidaPatio: '',
           acople: '',
+          nuevaHoraAcople: '',
         });
         setFallaTexto('');
       }
@@ -670,10 +671,10 @@ export default function DetalleUnidad() {
           conductor: resultado.conductor,
         }));
         setTarjetonBusqueda(resultado.tarjeton);
-        queryClient.invalidateQueries(['conductores-list']);
+        queryClient.invalidateQueries({ queryKey: ['conductores-list'] });
         fetchConductores();
-        queryClient.invalidateQueries(['unidades-list', tipoTransporte]);
-        queryClient.invalidateQueries(['unidad-detalle', tipoTransporte, numeroLimpio]);
+        queryClient.invalidateQueries({ queryKey: ['unidades-list'] });
+        queryClient.invalidateQueries({ queryKey: ['unidad-detalle'] });
         
         const Swal = (await import('sweetalert2')).default;
         await Swal.fire({
@@ -736,14 +737,15 @@ export default function DetalleUnidad() {
   };
 
   // Guardar Horas
-  const advanceToNextPendingUnit = (numeroLimpio) => {
-    setSelectedOption(null);
-    setSelectedEstado(null);
-    setTarjetonBusqueda('');
-    return null;
-  };
-
-  const handleSaveHoras = async (horaSalidaPatio, acople, horaRealSalidaPatio = null, observaciones = null) => {
+  const handleSaveHoras = async (
+    horaSalidaPatio,
+    acople,
+    horaRealSalidaPatio = null,
+    observaciones = null,
+    nuevaHoraAcople = null,
+    ciclo = null,
+    motivo = null
+  ) => {
     if (isLectura) return;
     try {
       const token = getToken();
@@ -761,6 +763,9 @@ export default function DetalleUnidad() {
         ...(datosOperativos.tarjeton && { tarjeton: datosOperativos.tarjeton }),
         ...(datosOperativos.conductor && { conductor: datosOperativos.conductor }),
         ...(datosOperativos.corrida && { corridas: datosOperativos.corrida }),
+        nueva_hora_acople: nuevaHoraAcople !== null ? nuevaHoraAcople : (datosOperativos.nuevaHoraAcople || null),
+        ciclo: ciclo !== null ? ciclo : (datosOperativos.ciclo || null),
+        motivo: motivo !== null ? motivo : (datosOperativos.motivo || null),
       };
       
       if (horaRealSalidaPatio !== null) {
@@ -782,15 +787,47 @@ export default function DetalleUnidad() {
           ...prev,
           horaSalidaPatio: horaSalidaPatio,
           acople: acople,
-          ...(horaRealSalidaPatio !== null && { horaRealSalidaPatio: horaRealSalidaPatio })
+          ...(horaRealSalidaPatio !== null && { horaRealSalidaPatio: horaRealSalidaPatio }),
+          nuevaHoraAcople: nuevaHoraAcople !== undefined ? (nuevaHoraAcople || '') : prev.nuevaHoraAcople,
+          ciclo: ciclo !== undefined ? (ciclo || '') : prev.ciclo,
+          motivo: motivo !== undefined ? (motivo || '') : prev.motivo,
         }));
 
+        // Actualizar caché de TanStack Query para que refleje de inmediato
+        queryClient.setQueryData(['unidad-detalle', tipoTransporte, numeroLimpio], (old) => {
+          if (!old) return old;
+          return {
+            ...old,
+            hora_salida_patio: horaSalidaPatio,
+            acople: acople,
+            ...(horaRealSalidaPatio !== null && { hora_real_salida_patio: horaRealSalidaPatio }),
+            nueva_hora_acople: nuevaHoraAcople !== undefined ? nuevaHoraAcople : old.nueva_hora_acople,
+            ciclo: ciclo !== undefined ? ciclo : old.ciclo,
+            motivo: motivo !== undefined ? motivo : old.motivo,
+          };
+        });
+
+        queryClient.setQueryData(['unidades-list', tipoTransporte], (old) => {
+          if (!Array.isArray(old)) return old;
+          return old.map((u) => {
+            if (u.eco === numeroLimpio) {
+              return {
+                ...u,
+                horaRealSalidaPatio: horaRealSalidaPatio || u.horaRealSalidaPatio,
+                acople: acople || u.acople,
+                horaSalidaPatio: horaSalidaPatio || u.horaSalidaPatio,
+              };
+            }
+            return u;
+          });
+        });
+
         // Invalidar queries para que la unidad y el monitoreo se actualicen al instante
-        queryClient.invalidateQueries(['unidades-list', tipoTransporte]);
-        queryClient.invalidateQueries(['unidad-detalle', tipoTransporte, numeroLimpio]);
-        queryClient.invalidateQueries(['unidades-por-ruta', tipoTransporte]);
-        queryClient.invalidateQueries(['despacho-hoy']);
-        queryClient.invalidateQueries(['conteo-unidades-global']);
+        queryClient.invalidateQueries({ queryKey: ['unidades-list'] });
+        queryClient.invalidateQueries({ queryKey: ['unidad-detalle'] });
+        queryClient.invalidateQueries({ queryKey: ['unidades-por-ruta'] });
+        queryClient.invalidateQueries({ queryKey: ['despacho-hoy'] });
+        queryClient.invalidateQueries({ queryKey: ['conteo-unidades-global'] });
 
         try {
           if (typeof BroadcastChannel !== 'undefined') {
@@ -802,10 +839,6 @@ export default function DetalleUnidad() {
           console.error(errBc);
         }
 
-        // Auto-avanzar si es una validación de salida (agilidad)
-        if (horaRealSalidaPatio !== null) {
-          advanceToNextPendingUnit(numeroLimpio);
-        }
         setFallaTexto('');
         return { success: true };
       } else {
@@ -813,83 +846,6 @@ export default function DetalleUnidad() {
       }
     } catch (error) {
       console.error('Error al guardar horas:', error);
-      throw error;
-    }
-  };
-
-  const handleValidarDespacho = async (payload) => {
-    if (isLectura) throw new Error('Acceso denegado');
-    try {
-      const token = getToken();
-      if (!token) {
-        navigate('/login');
-        return { success: false };
-      }
-
-      const matchNumeros = selectedOption.match(/\d+/);
-      const numeroLimpio = matchNumeros ? String(matchNumeros[0]).padStart(3, '0') : '';
-
-      const respuesta = await fetch(`${API_BASE}/api/despacho/validar`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tipo: tipoTransporte,
-          numero_eco: numeroLimpio,
-          ...payload,
-        }),
-      });
-
-      const resultado = await respuesta.json();
-      if (respuesta.ok && resultado.status === 'success') {
-        setDatosOperativos((prev) => ({
-          ...prev,
-          horaRealSalidaPatio: resultado.hora_real_salida_patio,
-          ruta: resultado.ruta ?? prev.ruta,
-          tarjeton: resultado.tarjeton ?? prev.tarjeton,
-          conductor: resultado.conductor ?? prev.conductor,
-          horaSalidaPatio: payload.hora_salida_patio ?? prev.horaSalidaPatio,
-          acople: payload.acople ?? prev.acople,
-          ciclo: payload.ciclo ?? prev.ciclo,
-          motivo: payload.motivo ?? prev.motivo,
-          falla: payload.falla ?? prev.falla,
-        }));
-
-        queryClient.setQueryData(['unidades-list', tipoTransporte], (old = []) =>
-          old.map((u) =>
-            u.eco === numeroLimpio ? { ...u, horaRealSalidaPatio: resultado.hora_real_salida_patio } : u
-          )
-        );
-
-        queryClient.invalidateQueries(['unidades-list', tipoTransporte]);
-        queryClient.invalidateQueries(['unidad-detalle', tipoTransporte, numeroLimpio]);
-        queryClient.invalidateQueries(['unidades-por-ruta', tipoTransporte]);
-        queryClient.invalidateQueries(['conductores-list']);
-        fetchConductores();
-
-        // Lógica de agilidad: auto-avanzar a la siguiente unidad en la lista activa
-        const nextFormatted = advanceToNextPendingUnit(numeroLimpio);
-        if (nextFormatted) {
-          import('sweetalert2').then((Swal) => {
-            Swal.default.fire({
-              toast: true,
-              position: 'top-end',
-              icon: 'success',
-              title: `Despachado. Siguiente: ${nextFormatted}`,
-              showConfirmButton: false,
-              timer: 1500
-            });
-          });
-        }
-        
-        setTarjetonBusqueda('');
-        setFallaTexto('');
-
-        return { success: true, horaRealSalidaPatio: resultado.hora_real_salida_patio };
-      }
-
-      throw new Error(resultado.message || 'Error al validar el despacho.');
-    } catch (error) {
-      console.error('Error al validar despacho:', error);
       throw error;
     }
   };
@@ -1187,7 +1143,7 @@ export default function DetalleUnidad() {
           };
         });
         setSelectedEstado(nuevoEstatus);
-        queryClient.invalidateQueries(['conductores-list']);
+        queryClient.invalidateQueries({ queryKey: ['conductores-list'] });
         fetchConductores();
 
         // Sincronizar cache de React Query para evitar condiciones de carrera (race conditions)
@@ -1223,12 +1179,11 @@ export default function DetalleUnidad() {
           });
         });
 
-        queryClient.invalidateQueries(['unidades-list', tipoTransporte]);
-        queryClient.invalidateQueries(['conteo-unidades-global']);
-        queryClient.invalidateQueries(['unidad-detalle', tipoTransporte, numeroLimpio]);
-        queryClient.invalidateQueries(['unidadesDashboard', tipoTransporte]);
-        // ✅ NUEVO: refrescar también el filtro por ruta si estaba activo
-        queryClient.invalidateQueries(['unidades-por-ruta', tipoTransporte]);
+        queryClient.invalidateQueries({ queryKey: ['unidades-list'] });
+        queryClient.invalidateQueries({ queryKey: ['conteo-unidades-global'] });
+        queryClient.invalidateQueries({ queryKey: ['unidad-detalle'] });
+        queryClient.invalidateQueries({ queryKey: ['unidadesDashboard'] });
+        queryClient.invalidateQueries({ queryKey: ['unidades-por-ruta'] });
 
         if (typeof BroadcastChannel !== 'undefined') {
           try {
@@ -1298,7 +1253,7 @@ export default function DetalleUnidad() {
           tarjeton: modalEstatusConductor || data.tarjeton || prev.tarjeton,
         }));
         setSelectedEstado(modalEstatusNuevo);
-        queryClient.invalidateQueries(['conductores-list']);
+        queryClient.invalidateQueries({ queryKey: ['conductores-list'] });
         fetchConductores();
 
         // Sincronizar cache de React Query para evitar condiciones de carrera (race conditions)
@@ -1330,11 +1285,11 @@ export default function DetalleUnidad() {
           });
         });
 
-        queryClient.invalidateQueries(['unidades-list', tipoTransporte]);
-        queryClient.invalidateQueries(['conteo-unidades-global']);
-        queryClient.invalidateQueries(['unidad-detalle', tipoTransporte, numeroLimpio]);
-        queryClient.invalidateQueries(['unidadesDashboard', tipoTransporte]);
-        queryClient.invalidateQueries(['unidades-por-ruta', tipoTransporte]);
+        queryClient.invalidateQueries({ queryKey: ['unidades-list'] });
+        queryClient.invalidateQueries({ queryKey: ['conteo-unidades-global'] });
+        queryClient.invalidateQueries({ queryKey: ['unidad-detalle'] });
+        queryClient.invalidateQueries({ queryKey: ['unidadesDashboard'] });
+        queryClient.invalidateQueries({ queryKey: ['unidades-por-ruta'] });
 
         if (typeof BroadcastChannel !== 'undefined') {
           try {
@@ -1358,6 +1313,12 @@ export default function DetalleUnidad() {
 
   return (
     <div className="layout-container">
+      <PantallaCargaAcotma
+        visible={cargandoUnidades && unidadesList.length === 0}
+        debajoHeader={true}
+        mensaje={`Cargando unidades ${configActual?.title || ''}...`}
+        subtitulo="APLICACIÓN DE CONTROL DE TRANSPORTE MASIVO"
+      />
       <Header
         title={selectedOption || 'Seleccione Unidad'}
         eyebrow={`${configActual.title} / Detalle de Unidad`}
@@ -1703,10 +1664,15 @@ export default function DetalleUnidad() {
                 handleSaveTarjeton={handleSaveTarjeton}
                 handleSaveRuta={handleSaveRuta}
                 handleSaveHoras={handleSaveHoras}
-                handleValidarDespacho={handleValidarDespacho}
                 handleCambiarEstatus={handleCambiarEstatus}
                 cambiandoEstatus={cambiandoEstatus}
                 conductoresDisponibles={conductoresDisponibles}
+                setDatosOperativos={setDatosOperativos}
+                onUpdate={() => {
+                  queryClient.invalidateQueries({ queryKey: ['unidad-detalle'] });
+                  queryClient.invalidateQueries({ queryKey: ['unidades-list'] });
+                  queryClient.invalidateQueries({ queryKey: ['despacho-hoy'] });
+                }}
               />
             ) : (
               <div className="info-panel__placeholder">

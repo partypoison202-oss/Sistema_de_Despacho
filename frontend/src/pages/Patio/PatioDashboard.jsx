@@ -3,18 +3,12 @@ import Header from '../../components/Header/Header';
 import API_BASE from '../../config/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ROUTES, getPositionOnRoute, getRouteEndpoints, buildRouteForUnit, getCorridorKeyForSlot } from './config/patioRoutes';
+import UnitPin from './components/UnitPin';
+import PantallaCargaAcotma from '../../components/PantallaCarga/PantallaCargaAcotma';
 import './PatioDashboard.css';
 
-// --- Cálculo de rumbo entre dos puntos {top,left} en % ---------------------
-const toNum = (v) => parseFloat(v);
-
-const angleBetween = (from, to) => {
-  if (!from || !to) return null;
-  const dx = toNum(to.left) - toNum(from.left);
-  const dy = toNum(to.top) - toNum(from.top);
-  if (dx === 0 && dy === 0) return null;
-  return (Math.atan2(dx, -dy) * 180) / Math.PI;
-};
+// --- Conversión segura a número en coordenadas porcentuales ----------------
+const toNum = (v) => (typeof v === 'number' ? v : Number.parseFloat(v) || 0);
 
 // --- Interpolación lineal entre dos puntos {top, left} --------------------
 const lerpPoint = (p1, p2, t) => ({
@@ -170,7 +164,10 @@ const ZONE_OUTLINES = [
       [78.80, 61.94],
     ],
   },
-];
+].map((zone) => ({
+  ...zone,
+  pointsString: zone.points.map(([top, left]) => `${left},${top}`).join(' '),
+}));
 
 // --- Detectar si una unidad pertenece a Patio Norte ----------------------
 const isPatioNorte = (u) =>
@@ -240,150 +237,91 @@ const mergeUnitData = (incoming, prev, { preserveConductorIfMissing = true } = {
   return merged;
 };
 
-// --- Componente memoizado para renderizar cada pin de unidad de forma fluida ---
-const UnitPin = React.memo(
-  ({
-    unit,
-    coords,
-    angle,
-    details,
-    isHovered,
-    onMouseEnter,
-    onMouseLeave,
-  }) => {
-    const showTooltipBelow = coords && toNum(coords.top) < 18;
+// --- Flotas oficiales (ACOTMA) -------------------------------------------
+const FLEETS = [
+  { id: 'all', label: 'TODAS' },
+  { id: 'urbanuss', label: 'URBANUSS' },
+  { id: 'vagoneta', label: 'VAGONETA' },
+  { id: 'zafiro', label: 'ZAFIRO' },
+  { id: 'orion', label: 'ORION' },
+];
+const fleets = FLEETS;
 
-    return (
-      <div
-        className={`unit-badge status-${unit.estatus} state-${unit.transitionState} fleet-${unit.fleetId} ${isHovered ? 'hover-active' : ''}`}
-        style={{
-          top: coords.top,
-          left: coords.left,
-          opacity: unit.opacity ?? 1,
-          transition: unit.phase ? 'none' : undefined,
-        }}
-        onMouseEnter={() => onMouseEnter(unit.numero_eco, unit.estatus)}
-        onMouseLeave={onMouseLeave}
-      >
-        <div
-          className="vehicle-shape"
-          style={{
-            transform: `rotate(${angle}deg)`,
-            transition: 'none',
-          }}
-        />
-        <span className="eco-label-bubble shadow-sm">{unit.numero_eco}</span>
+// --- Carga inicial segura de cajones persistentes de patio ---
+const getInitialPersistentSlots = () => {
+  try {
+    const saved = sessionStorage.getItem('acotma_patio_slots');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      const map = new Map();
+      for (const [eco, data] of Object.entries(parsed)) {
+        map.set(eco, data);
+      }
+      return map;
+    }
+  } catch (_) {}
+  return new Map();
+};
 
-        {isHovered && (
-          <div className={`unit-hover-tooltip shadow-lg ${showTooltipBelow ? 'tooltip-below' : ''}`}>
-            <div className="tooltip-header-row">
-              <span className="tooltip-eco-title">Eco {unit.numero_eco}</span>
-              <span className={`tooltip-status-pill badge-${unit.estatus}`}>
-                {unit.estatus === 'reserva'
-                  ? 'En Base'
-                  : unit.estatus === 'mantenimiento'
-                    ? 'Mantenimiento'
-                    : !isDispatched(unit)
-                      ? 'Por Despachar'
-                      : 'En Operación'}
-              </span>
-            </div>
-            <div className="tooltip-body-content">
-              {details ? (
-                <>
-                  {(details.falla || details.falla_reportada || details.motivo) && (
-                    <div className="tooltip-info-item warning-text">
-                      <span className="lbl">Falla:</span>
-                      <span className="val">{details.falla || details.falla_reportada || details.motivo}</span>
-                    </div>
-                  )}
-                  <div className="tooltip-info-item">
-                    <span className="lbl">Conductor:</span>
-                    <span className="val">{details.nombre_conductor || 'No asignado'}</span>
-                  </div>
-                  <div className="tooltip-info-item">
-                    <span className="lbl">Ruta:</span>
-                    <span className="val">{details.ruta || 'Sin ruta'}</span>
-                  </div>
-                  <div className="tooltip-info-item">
-                    <span className="lbl">Tarjetón:</span>
-                    <span className="val">{details.numero_tarjeton || 'S/T'}</span>
-                  </div>
-                </>
-              ) : (
-                <div className="tooltip-loading-text">Cargando detalles...</div>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-    );
+// --- Cálculo de oscuridad ambiental según horario del día ---
+// - 18:00 a 19:00: oscurece gradualmente de 0.0 a 1.0 (atardecer)
+// - 19:00 a 06:00: noche plena (1.0)
+// - 06:00 a 07:00: aclara gradualmente de 1.0 a 0.0 (amanecer)
+// - 07:00 a 18:00: iluminación diurna estándar (0.0)
+const calculateAmbientDarkness = () => {
+  const now = new Date();
+  const hours = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+
+  if (hours >= 18 && hours < 19) {
+    return Math.max(0, Math.min(1, hours - 18));
   }
-);
+  if (hours >= 19 || hours < 6) {
+    return 1.0;
+  }
+  if (hours >= 6 && hours < 7) {
+    return Math.max(0, Math.min(1, 7 - hours));
+  }
+  return 0.0;
+};
 
 // --- Componente principal -----------------------------------------------
-// --- Secciones oficiales para prueba secuencial (1 unidad por sección) ---
-const SECCIONES_TEST = [
-  { key: 'isla1A_norte', label: '1. Isla 1 - Secc. A (Norte)', defaultSlotId: 'con_0', fallbackEco: '101' },
-  { key: 'isla1B_pasillo', label: '2. Isla 1 - Secc. B (Pasillo)', defaultSlotId: 'con_20', fallbackEco: '102' },
-  { key: 'isla2A_norte', label: '3. Isla 2 - Secc. A (Norte)', defaultSlotId: 'con_40', fallbackEco: '201' },
-  { key: 'isla2B_sur', label: '4. Isla 2 - Secc. B (Sur)', defaultSlotId: 'con_65', fallbackEco: '202' },
-  { key: 'isla3A_norte', label: '5. Isla 3 - Secc. A (Norte)', defaultSlotId: 'con_90', fallbackEco: '301' },
-  { key: 'isla3B_sur', label: '6. Isla 3 - Secc. B (Sur)', defaultSlotId: 'con_115', fallbackEco: '302' },
-  { key: 'lateral', label: '7. Isla 4 - Lateral Este', defaultSlotId: 'sin_2', fallbackEco: '401' },
-  { key: 'mantenimiento', label: '8. Isla 5 - Taller', defaultSlotId: 'maint_0', fallbackEco: '501' },
-];
-
 const PatioDashboard = () => {
-  const fleets = [
-    { id: 'all', label: 'TODAS' },
-    { id: 'urbanuss', label: 'URBANUSS' },
-    { id: 'vagoneta', label: 'VAGONETA' },
-    { id: 'zafiro', label: 'ZAFIRO' },
-    { id: 'orion', label: 'ORION' },
-  ];
-
   const [selectedFleet, setSelectedFleet] = useState('all');
   const [displayUnits, setDisplayUnits] = useState([]);
   const [unitSlots, setUnitSlots] = useState(new Map());
   const persistentSlotsRef = useRef(null);
   if (!persistentSlotsRef.current) {
-    try {
-      const saved = sessionStorage.getItem('acotma_patio_slots');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        const map = new Map();
-        for (const [eco, data] of Object.entries(parsed)) {
-          map.set(eco, data);
-        }
-        persistentSlotsRef.current = map;
-      }
-    } catch (_) {}
-    if (!persistentSlotsRef.current) {
-      persistentSlotsRef.current = new Map();
-    }
+    persistentSlotsRef.current = getInitialPersistentSlots();
   }
   const [unitDetailsCache, setUnitDetailsCache] = useState({});
   const [hoveredUnitEco, setHoveredUnitEco] = useState(null);
-
-  // --- Estado y colas para prueba secuencial de rutas (1 por sección, una por una) ---
-  const [testState, setTestState] = useState({
-    running: false,
-    currentIndex: -1,
-    sectionLabel: '',
-    eco: '',
-    completed: false,
-  });
-  const testQueueRef = useRef([]);
-  const currentTestIndexRef = useRef(-1);
-  const originalUnitsRef = useRef(null);
-  const testTimeoutRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const hideControlsTimerRef = useRef(null);
 
   const planoRef = useRef(null);
+
+  // --- Iluminación ambiental automática según hora del día ---
+  const [autoDarkness, setAutoDarkness] = useState(() => calculateAmbientDarkness());
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const updateAmbient = () => {
+      setAutoDarkness(calculateAmbientDarkness());
+    };
+    updateAmbient();
+    const timer = setInterval(updateAmbient, 15000);
+    return () => {
+      isMountedRef.current = false;
+      clearInterval(timer);
+      if (hideControlsTimerRef.current) clearTimeout(hideControlsTimerRef.current);
+    };
+  }, []);
+
+  const effectiveDarkness = autoDarkness;
+  const isNightActive = effectiveDarkness > 0.05;
 
   // --- Fullscreen handlers ---------------------------------------------
   useEffect(() => {
@@ -414,7 +352,7 @@ const PatioDashboard = () => {
       if (el) {
         const req = el.requestFullscreen || el.webkitRequestFullscreen || el.mozRequestFullScreen || el.msRequestFullscreen;
         if (req) {
-          req.call(el).catch(err => setIsFullscreen(true));
+          req.call(el).catch(() => setIsFullscreen(true));
         } else {
           setIsFullscreen(true);
         }
@@ -422,7 +360,7 @@ const PatioDashboard = () => {
     } else {
       const exit = document.exitFullscreen || document.webkitExitFullscreen || document.mozCancelFullScreen || document.msExitFullscreen;
       if (exit && (document.fullscreenElement || document.webkitFullscreenElement)) {
-        exit.call(document);
+        exit.call(document).catch(() => setIsFullscreen(false));
       } else {
         setIsFullscreen(false);
       }
@@ -430,33 +368,37 @@ const PatioDashboard = () => {
   };
 
   // --- Data fetching ----------------------------------------------------
-  const fetchAllUnitsData = async () => {
-    const token = (localStorage.getItem('token') || sessionStorage.getItem('token'));
+  const fetchAllUnitsData = useCallback(async () => {
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
     const fleetIds = ['urbanuss', 'vagoneta', 'zafiro', 'orion'];
 
     const promises = fleetIds.map(async (id) => {
-      const response = await fetch(`${API_BASE}/api/unidades/listar/${id}`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-      if (response.ok) {
-        const data = await response.json();
-        return data.map((u) => ({ ...u, fleetId: id }));
+      try {
+        const response = await fetch(`${API_BASE}/api/unidades/listar/${id}`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+        });
+        if (response.ok) {
+          const data = await response.json();
+          return Array.isArray(data) ? data.map((u) => ({ ...u, fleetId: id })) : [];
+        }
+      } catch (err) {
+        console.warn(`Error al obtener unidades de flota ${id}:`, err);
       }
       return [];
     });
 
     const results = await Promise.all(promises);
     return results.flat();
-  };
+  }, []);
 
   const { data: allApiUnits = [], isLoading: loading, refetch: forceFetchUnits } = useQuery({
     queryKey: ['unidades-patio-all'],
     queryFn: fetchAllUnitsData,
-    refetchInterval: testState.running ? false : 5000, // Pausar polling durante la prueba para no interrumpir animación
-    refetchOnWindowFocus: !testState.running,
+    refetchInterval: 5000,
+    refetchOnWindowFocus: true,
   });
 
   const apiUnits = useMemo(() => {
@@ -620,7 +562,7 @@ const PatioDashboard = () => {
       .map((u) => `${u.numero_eco}:${u.estatus === 'mantenimiento' ? 'maint' : 'base'}`)
       .sort()
       .join('|');
-  }, [displayUnits, testState.running]);
+  }, [displayUnits]);
 
   // --- Asignar slots ANTES del paint solo cuando cambian unidades o estados en base ---
   useLayoutEffect(() => {
@@ -696,29 +638,15 @@ const PatioDashboard = () => {
             const endpoints = getRouteEndpoints(route.id);
             if (!endpoints) return;
             const merged = mergeUnitData(incoming, prev, { preserveConductorIfMissing: true });
-            if (currentSlot) {
-              nextDisplay.push({
-                ...merged,
-                estatus: 'operacion',
-                transitionState: 'exiting',
-                phase: 'moving-to-start',
-                opacity: 1,
-                routeId: route.id,
-                progress: 0,
-                startPos: currentSlot,
-                endPos: endpoints.start,
-              });
-            } else {
-              nextDisplay.push({
-                ...merged,
-                estatus: 'operacion',
-                transitionState: 'exiting',
-                phase: 'on-route',
-                opacity: 1,
-                routeId: route.id,
-                progress: 0,
-              });
-            }
+            nextDisplay.push({
+              ...merged,
+              estatus: 'operacion',
+              transitionState: 'exiting',
+              phase: 'on-route',
+              opacity: 1,
+              routeId: route.id,
+              progress: 0,
+            });
           } else if (!prevInBase && inBase) {
             const merged = mergeUnitData(incoming, prev);
             const targetSlot = unitSlots.get(merged.numero_eco);
@@ -744,27 +672,14 @@ const PatioDashboard = () => {
               );
               const endpoints = getRouteEndpoints(route.id);
               if (!endpoints) return;
-              if (currentSlot) {
-                nextDisplay.push({
-                  ...merged,
-                  transitionState: 'moving-within-base',
-                  phase: 'moving-to-start',
-                  opacity: 1,
-                  routeId: route.id,
-                  progress: 0,
-                  startPos: currentSlot,
-                  endPos: endpoints.start,
-                });
-              } else {
-                nextDisplay.push({
-                  ...merged,
-                  transitionState: 'moving-within-base',
-                  phase: 'on-route',
-                  opacity: 1,
-                  routeId: route.id,
-                  progress: 0,
-                });
-              }
+              nextDisplay.push({
+                ...merged,
+                transitionState: 'moving-within-base',
+                phase: 'on-route',
+                opacity: 1,
+                routeId: route.id,
+                progress: 0,
+              });
             } else {
               let newState = prev.transitionState;
               let newPhase = prev.phase;
@@ -819,8 +734,8 @@ const PatioDashboard = () => {
     const step = (now) => {
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
-      // Reducción del 50% en velocidad para máxima suavidad y análisis: ~9.0s durante prueba secuencial; ~6.0s en flujo normal
-      const progressDelta = dt * (testState.running ? 0.11 : 0.165);
+      // Suavidad en flujo normal (~6.0s por recorrido de salida/entrada)
+      const progressDelta = dt * 0.165;
 
       setDisplayUnits((prev) => {
         let hasActive = false;
@@ -838,7 +753,7 @@ const PatioDashboard = () => {
 
     frameId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frameId);
-  }, [isAnimating, testState.running]);
+  }, [isAnimating]);
 
   // --- Cambios de fase al completar una etapa --------------------------
   useEffect(() => {
@@ -862,14 +777,6 @@ const PatioDashboard = () => {
 
           if (u.phase === 'on-route') {
             if (u.transitionState === 'exiting') {
-              if (u.isTestUnit && currentTestIndexRef.current >= 0) {
-                // Programar el avance a la siguiente sección tras 400ms de pausa
-                const nextIdx = currentTestIndexRef.current + 1;
-                if (testTimeoutRef.current) clearTimeout(testTimeoutRef.current);
-                testTimeoutRef.current = setTimeout(() => {
-                  launchTestUnitAt(nextIdx);
-                }, 400);
-              }
               return null;
             } else if (u.transitionState === 'entering' || u.transitionState === 'moving-within-base') {
               const targetSlot = unitSlots.get(u.numero_eco);
@@ -881,13 +788,19 @@ const PatioDashboard = () => {
               const routeEnd = lastPoint ? { top: lastPoint.y, left: lastPoint.x } : null;
 
               if (targetSlot && routeEnd) {
-                return {
-                  ...u,
-                  phase: 'moving-to-end',
-                  progress: 0,
-                  startPos: routeEnd,
-                  endPos: { top: targetSlot.top, left: targetSlot.left },
-                };
+                const distToEnd = Math.hypot(
+                  toNum(targetSlot.left) - toNum(routeEnd.left),
+                  toNum(targetSlot.top) - toNum(routeEnd.top)
+                );
+                if (distToEnd > 0.5) {
+                  return {
+                    ...u,
+                    phase: 'moving-to-end',
+                    progress: 0,
+                    startPos: routeEnd,
+                    endPos: { top: targetSlot.top, left: targetSlot.left },
+                  };
+                }
               }
               return {
                 ...u,
@@ -953,6 +866,7 @@ const PatioDashboard = () => {
         });
         if (response.ok) {
           const data = await response.json();
+          if (!isMountedRef.current) return;
           setUnitDetailsCache((prev) => ({
             ...prev,
             [eco]: {
@@ -975,225 +889,72 @@ const PatioDashboard = () => {
     setHoveredUnitEco(null);
   }, []);
 
-  // --- Handlers de prueba secuencial de salida (1 unidad por sección, una por una) ---
-  const launchTestUnitAt = useCallback((index) => {
-    const queue = testQueueRef.current;
-    if (!queue || index < 0 || index >= queue.length) {
-      // Fin de la secuencia de prueba
-      currentTestIndexRef.current = -1;
-      setTestState({
-        running: false,
-        currentIndex: -1,
-        sectionLabel: '',
-        eco: '',
-        completed: true,
-      });
-
-      // Restaurar unidades originales tras 2.5s para mantener el patio en orden
-      if (testTimeoutRef.current) clearTimeout(testTimeoutRef.current);
-      testTimeoutRef.current = setTimeout(() => {
-        if (originalUnitsRef.current) {
-          setDisplayUnits(originalUnitsRef.current);
-          originalUnitsRef.current = null;
-        }
-        setTestState((prev) => ({ ...prev, completed: false }));
-      }, 2500);
-      return;
-    }
-
-    currentTestIndexRef.current = index;
-    const target = queue[index];
-    const route = buildRouteForUnit(target.slot, 'exit', target.unit.numero_eco);
-
-    setTestState({
-      running: true,
-      currentIndex: index,
-      sectionLabel: target.section.label,
-      eco: target.unit.numero_eco,
-      completed: false,
-    });
-
-    setDisplayUnits((prev) => {
-      const exists = prev.some((u) => u.numero_eco === target.unit.numero_eco);
-      if (exists) {
-        return prev.map((u) => {
-          if (u.numero_eco === target.unit.numero_eco) {
-            return {
-              ...u,
-              transitionState: 'exiting',
-              phase: 'on-route',
-              opacity: 1,
-              routeId: route.id,
-              progress: 0,
-              isTestUnit: true,
-            };
-          }
-          return u;
-        });
-      } else {
-        return [
-          ...prev,
-          {
-            ...target.unit,
-            transitionState: 'exiting',
-            phase: 'on-route',
-            opacity: 1,
-            routeId: route.id,
-            progress: 0,
-            isTestUnit: true,
-          },
-        ];
-      }
-    });
-  }, []);
-
-  const startSequentialTest = () => {
-    // 1. Guardar copia de respaldo de las unidades actuales
-    originalUnitsRef.current = displayUnits.map((u) => ({ ...u }));
-
-    // 2. Mapeo de slots fallback por si alguna sección estuviera sin unidades
-    const fallbackSlotMap = {
-      isla1A_norte: slotsReservaConConductor.find((s) => s.slotId === 'con_0') || slotsReservaConConductor[0],
-      isla1B_pasillo: slotsReservaConConductor.find((s) => s.slotId === 'con_20') || slotsReservaConConductor[19],
-      isla2A_norte: slotsReservaConConductor.find((s) => s.slotId === 'con_40') || slotsReservaConConductor[38],
-      isla2B_sur: slotsReservaConConductor.find((s) => s.slotId === 'con_65') || slotsReservaConConductor[63],
-      isla3A_norte: slotsReservaConConductor.find((s) => s.slotId === 'con_90') || slotsReservaConConductor[88],
-      isla3B_sur: slotsReservaConConductor.find((s) => s.slotId === 'con_115') || slotsReservaConConductor[112],
-      lateral: slotsReservaSinConductor[2] || slotsReservaSinConductor[0],
-      mantenimiento: slotsMantenimientoBase[0],
-    };
-
-    // 3. Seleccionar 1 unidad para cada una de las 8 secciones
-    const targets = [];
-    const usedEcos = new Set();
-
-    SECCIONES_TEST.forEach((sec) => {
-      let matched = null;
-      for (const u of displayUnits) {
-        if (usedEcos.has(u.numero_eco)) continue;
-        if (u.transitionState && u.transitionState !== 'idle') continue;
-        const slot = unitSlots.get(u.numero_eco);
-        if (!slot) continue;
-        if (getCorridorKeyForSlot(slot) === sec.key) {
-          matched = { section: sec, unit: { ...u }, slot };
-          usedEcos.add(u.numero_eco);
-          break;
-        }
-      }
-
-      if (matched) {
-        targets.push(matched);
-      } else {
-        const slot = fallbackSlotMap[sec.key];
-        const virtualUnit = {
-          numero_eco: sec.fallbackEco,
-          estatus: sec.key === 'mantenimiento' ? 'mantenimiento' : 'reserva',
-          fleetId: 'urbanuss',
-          transitionState: 'idle',
-        };
-        targets.push({ section: sec, unit: virtualUnit, slot, isVirtual: true });
-      }
-    });
-
-    testQueueRef.current = targets;
-    launchTestUnitAt(0);
-  };
-
-  const stopSequentialTest = () => {
-    if (testTimeoutRef.current) clearTimeout(testTimeoutRef.current);
-    testQueueRef.current = [];
-    currentTestIndexRef.current = -1;
-    setTestState({
-      running: false,
-      currentIndex: -1,
-      sectionLabel: '',
-      eco: '',
-      completed: false,
-    });
-    if (originalUnitsRef.current) {
-      setDisplayUnits(originalUnitsRef.current);
-      originalUnitsRef.current = null;
-    }
-  };
-
-  const nextSectionTest = () => {
-    if (!testState.running) return;
-    if (testTimeoutRef.current) clearTimeout(testTimeoutRef.current);
-    const currentEco = testState.eco;
-    setDisplayUnits((prev) => prev.filter((u) => u.numero_eco !== currentEco));
-    const nextIdx = currentTestIndexRef.current + 1;
-    launchTestUnitAt(nextIdx);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (testTimeoutRef.current) clearTimeout(testTimeoutRef.current);
-    };
-  }, []);
-
   // --- Render de una unidad usando el componente memoizado UnitPin ---
-  const renderUnit = (u) => {
-    let coords = null;
-    let angle = 0;
+  const renderUnit = useCallback(
+    (u) => {
+      let coords = null;
+      let angle = 0;
 
-    if (
-      (u.phase === 'moving-to-start' || u.phase === 'moving-to-end') &&
-      u.startPos &&
-      u.endPos
-    ) {
-      const pos = lerpPoint(u.startPos, u.endPos, u.progress);
-      coords = { top: pos.top, left: pos.left };
-      const dx = toNum(u.endPos.left) - toNum(u.startPos.left);
-      const dy = toNum(u.endPos.top) - toNum(u.startPos.top);
-      angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
-    } else if (u.phase === 'on-route' && u.routeId) {
-      const route = ROUTES[u.routeId];
-      if (route) {
-        const pos = getPositionOnRoute(route, u.progress);
-        if (pos) {
-          coords = { top: pos.top, left: pos.left };
-          const lookSpan = 0.025;
-          let pForward = null;
-          let pBackward = null;
-          if (u.progress + lookSpan <= 1.0) {
-            pForward = getPositionOnRoute(route, u.progress + lookSpan);
-            pBackward = pos;
-          } else {
-            pForward = pos;
-            pBackward = getPositionOnRoute(route, Math.max(0, u.progress - lookSpan));
-          }
-          if (pForward && pBackward) {
-            const dx = toNum(pForward.left) - toNum(pBackward.left);
-            const dy = toNum(pForward.top) - toNum(pBackward.top);
-            if (Math.hypot(dx, dy) > 0.0001) {
-              angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+      if (
+        (u.phase === 'moving-to-start' || u.phase === 'moving-to-end') &&
+        u.startPos &&
+        u.endPos
+      ) {
+        const pos = lerpPoint(u.startPos, u.endPos, u.progress);
+        coords = { top: pos.top, left: pos.left };
+        const dx = toNum(u.endPos.left) - toNum(u.startPos.left);
+        const dy = toNum(u.endPos.top) - toNum(u.startPos.top);
+        angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+      } else if (u.phase === 'on-route' && u.routeId) {
+        const route = ROUTES[u.routeId];
+        if (route) {
+          const pos = getPositionOnRoute(route, u.progress);
+          if (pos) {
+            coords = { top: pos.top, left: pos.left };
+            const lookSpan = 0.025;
+            let pForward = null;
+            let pBackward = null;
+            if (u.progress + lookSpan <= 1.0) {
+              pForward = getPositionOnRoute(route, u.progress + lookSpan);
+              pBackward = pos;
+            } else {
+              pForward = pos;
+              pBackward = getPositionOnRoute(route, Math.max(0, u.progress - lookSpan));
+            }
+            if (pForward && pBackward) {
+              const dx = toNum(pForward.left) - toNum(pBackward.left);
+              const dy = toNum(pForward.top) - toNum(pBackward.top);
+              if (Math.hypot(dx, dy) > 0.0001) {
+                angle = (Math.atan2(dx, -dy) * 180) / Math.PI;
+              }
             }
           }
         }
+      } else if (u.transitionState === 'idle') {
+        const slot = unitSlots.get(u.numero_eco);
+        if (slot) {
+          coords = slot;
+          angle = slot.angle || 0;
+        }
       }
-    } else if (u.transitionState === 'idle') {
-      const slot = unitSlots.get(u.numero_eco);
-      if (slot) {
-        coords = slot;
-        angle = slot.angle || 0;
-      }
-    }
 
-    if (!coords) return null;
+      if (!coords) return null;
 
-    return (
-      <UnitPin
-        key={u.numero_eco}
-        unit={u}
-        coords={coords}
-        angle={angle}
-        details={unitDetailsCache[u.numero_eco]}
-        isHovered={hoveredUnitEco === u.numero_eco}
-        onMouseEnter={handleMouseEnterUnit}
-        onMouseLeave={handleMouseLeaveUnit}
-      />
-    );
-  };
+      return (
+        <UnitPin
+          key={u.numero_eco}
+          unit={u}
+          coords={coords}
+          angle={angle}
+          details={unitDetailsCache[u.numero_eco]}
+          isHovered={hoveredUnitEco === u.numero_eco}
+          onMouseEnter={handleMouseEnterUnit}
+          onMouseLeave={handleMouseLeaveUnit}
+        />
+      );
+    },
+    [unitSlots, unitDetailsCache, hoveredUnitEco, handleMouseEnterUnit, handleMouseLeaveUnit]
+  );
 
   // --- Estadísticas ----------------------------------------------------
   const totalFleetCount = apiUnits.length;
@@ -1237,20 +998,20 @@ const PatioDashboard = () => {
 
         <div className="patio-viewport-centered">
           <div
-            className={`plano-map-wrapper shadow-md ${isFullscreen && typeof document !== 'undefined' && !document.fullscreenElement && !document.webkitFullscreenElement ? 'ios-fullscreen' : ''}`}
+            className={`plano-map-wrapper shadow-md ${isFullscreen && typeof document !== 'undefined' && !document.fullscreenElement && !document.webkitFullscreenElement ? 'ios-fullscreen' : ''} ${isNightActive ? 'is-night' : ''}`}
             ref={planoRef}
             onMouseMove={handleUserActivity}
             onTouchStart={handleUserActivity}
           >
-            {loading && (
-              <div className="map-loading-overlay">
-                <span className="light-spinner" />
-                <p>Cargando información del patio...</p>
-              </div>
-            )}
+            <PantallaCargaAcotma
+              visible={loading}
+              debajoHeader={true}
+              mensaje="Cargando información del patio..."
+              subtitulo="APLICACIÓN DE CONTROL DE TRANSPORTE MASIVO"
+            />
 
             <div className="floating-fleet-tabs">
-              {fleets.map((f) => (
+              {FLEETS.map((f) => (
                 <button
                   key={f.id}
                   className={`fleet-tab fleet-${f.id} ${selectedFleet === f.id ? 'active' : ''}`}
@@ -1262,66 +1023,9 @@ const PatioDashboard = () => {
             </div>
 
             <div className="floating-status-badge">
-              <span className="online-badge pulse-green-dot"></span>
+              <span className="online-badge pulse-green-dot" title="Patio en tiempo real"></span>
 
-              {/* Botón y controles de prueba secuencial (1 por sección, una por una) */}
-              {!testState.running ? (
-                <button
-                  className="test-seq-btn"
-                  onClick={startSequentialTest}
-                  disabled={loading}
-                  title="Probar salida secuencial de 1 unidad de cada una de las 8 secciones (una por una)"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    stroke="none"
-                  >
-                    <polygon points="5 3 19 12 5 21 5 3" />
-                  </svg>
-                  <span>Probar Salida (1 por Sección)</span>
-                </button>
-              ) : (
-                <div className="test-seq-active-group">
-                  <span className="test-seq-status-pill">
-                    <span className="pulse-amber-dot"></span>
-                    <strong className="test-seq-counter">{testState.currentIndex + 1}/8</strong>
-                    <span className="test-seq-label">{testState.sectionLabel} (Eco {testState.eco})</span>
-                  </span>
-
-                  <button
-                    className="test-seq-btn-control next-btn"
-                    onClick={nextSectionTest}
-                    title="Pasar a la siguiente sección inmediatamente"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                      <polygon points="5 4 15 12 5 20 5 4" />
-                      <line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" strokeWidth="2.5" />
-                    </svg>
-                    <span>Siguiente</span>
-                  </button>
-
-                  <button
-                    className="test-seq-btn-control stop-btn"
-                    onClick={stopSequentialTest}
-                    title="Detener prueba y regresar unidades a su lugar"
-                  >
-                    <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
-                      <rect x="5" y="5" width="14" height="14" rx="2" />
-                    </svg>
-                    <span>Detener</span>
-                  </button>
-                </div>
-              )}
-
-              {testState.completed && (
-                <span className="test-seq-completed-badge">✓ ¡8 Secciones probadas!</span>
-              )}
-
-              <button className="sync-btn-icon" onClick={fetchUnits} disabled={loading || testState.running} title="Actualizar patio">
+              <button className="sync-btn-icon" onClick={fetchUnits} disabled={loading} title="Actualizar patio">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   width="20"
@@ -1363,8 +1067,28 @@ const PatioDashboard = () => {
             </button>
 
             <div className="map-scroll-area">
-              <div className="floorplan-canvas">
-                <img src="/images/BOCETO PATIO.png?v=3" alt="Plano del Patio" className="floorplan-image" />
+              <div className={`floorplan-canvas ${isNightActive ? 'ambient-night-active' : ''}`}>
+                <img
+                  src="/images/BOCETO PATIO.png?v=3"
+                  alt="Plano del Patio"
+                  className="floorplan-image"
+                  style={{
+                    filter: effectiveDarkness > 0
+                      ? `brightness(${(1 - effectiveDarkness * 0.42).toFixed(3)}) contrast(${(1 + effectiveDarkness * 0.15).toFixed(3)}) saturate(${(1 - effectiveDarkness * 0.28).toFixed(3)}) hue-rotate(${(-effectiveDarkness * 8).toFixed(1)}deg)`
+                      : undefined,
+                    transition: 'filter 2s ease',
+                  }}
+                />
+
+                {/* Capa de atmósfera nocturna gradual */}
+                {effectiveDarkness > 0 && (
+                  <div
+                    className="patio-night-atmosphere"
+                    style={{
+                      opacity: (effectiveDarkness * 0.72).toFixed(3),
+                    }}
+                  />
+                )}
 
                 {/* Contornos de zona (sustituyen a los labels de texto) */}
                 <svg
@@ -1383,7 +1107,7 @@ const PatioDashboard = () => {
                   }}
                 >
                   {ZONE_OUTLINES.map((zone) => {
-                    const pts = zone.points.map(([top, left]) => `${left},${top}`).join(' ');
+                    const pts = zone.pointsString;
                     return (
                       <g key={zone.id}>
                         {/* Contorno blanco de fondo para dar contraste sobre el plano */}

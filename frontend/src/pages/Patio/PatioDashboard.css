@@ -145,6 +145,13 @@
   box-shadow: var(--cc-shadow);
   width: 100%;
   display: block;
+  transition: background 1.5s ease, border-color 1.5s ease, box-shadow 1.5s ease;
+}
+
+.plano-map-wrapper.is-night {
+  background: #0b1120;
+  border-color: #1e293b;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
 }
 
 .map-scroll-area {
@@ -159,6 +166,34 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1024 / 684;
+}
+
+/* Capa de atmósfera nocturna gradual para el plano */
+.patio-night-atmosphere {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 85% 75% at 50% 48%,
+    rgba(15, 23, 42, 0.42) 0%,
+    rgba(8, 14, 28, 0.72) 100%
+  );
+  mix-blend-mode: multiply;
+  transition: opacity 2s ease;
+  z-index: 2;
+}
+
+/* Realce y contraste nocturno para unidades y zonas */
+.ambient-night-active .bus-svg {
+  filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.16)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75));
+}
+
+.ambient-night-active .zone-outlines-svg {
+  opacity: 0.75 !important;
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.25));
 }
 
 .floorplan-image {
@@ -328,11 +363,11 @@
   pointer-events: none !important;
 }
 
-/* ====== PINES DE UNIDADES ====== */
+/* ====== PINES DE UNIDADES (DISEÑO AUTOBÚS SEGÚN MODELO DE REFERENCIA) ====== */
 .unit-badge {
   position: absolute;
-  width: 18px;
-  height: 28px;
+  width: 17px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -344,78 +379,96 @@
   transition-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
+.unit-badge.state-exiting,
+.unit-badge.state-entering,
+.unit-badge.state-moving-within-base {
+  z-index: 60;
+}
+
 .unit-badge.hover-active {
   z-index: 95;
 }
 
-.vehicle-shape {
+.bus-vehicle-container {
   position: relative;
-  width: 14px;
-  height: 25px;
-  border-radius: 3px 3px 6px 6px;
-  border: 1.5px solid #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
-  background: var(--vehicle-color, #3a7bd5);
+  width: 17px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  transition: transform 0.2s ease-out;
 }
 
-.vehicle-shape::before {
-  content: '';
-  position: absolute;
-  top: -1px;
-  left: 1.5px;
-  width: 3.5px;
-  height: 3.5px;
-  background: #ffd54f;
-  border-radius: 50%;
-  box-shadow: 7.5px 0 0 #ffd54f;
-  z-index: 2;
+.bus-vehicle-container:hover {
+  transform: scale(1.15);
 }
 
-/* Colores por flota */
-.fleet-urbanuss .vehicle-shape { background: #dc2626 !important; }
-.fleet-zafiro .vehicle-shape { background: #22c55e !important; }
-.fleet-vagoneta .vehicle-shape { background: #4b7a3e !important; }
-.fleet-orion .vehicle-shape { background: #166534 !important; }
-
-.unit-badge.status-reserva.state-idle .vehicle-shape,
-.unit-badge.status-operacion.state-idle .vehicle-shape {
-  animation: resPulseLight 2s infinite;
-}
-.unit-badge.status-mantenimiento.state-idle .vehicle-shape {
-  animation: maintPulseLight 2s infinite;
+.bus-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
 }
 
-.eco-label-bubble {
+/* Cuadro de número económico ampliado, centrado y ultra nítido */
+.bus-eco-box {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  background: var(--cc-card-bg);
-  border: 1px solid var(--cc-border);
-  color: var(--cc-text);
-  font-size: 7px;
-  font-weight: 800;
-  min-width: 15px;
-  height: 14px;
-  padding: 0 2px;
-  border-radius: 999px;
+  width: 14.5px;
+  height: 13.5px;
+  background: #ffffff;
+  border: 1px solid #0f172a;
+  border-radius: 2.2px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.14);
-  z-index: 10;
+  font-family: Arial, Helvetica, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 800;
+  color: #000000;
+  line-height: 1;
+  letter-spacing: 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   pointer-events: none;
+  user-select: none;
+  z-index: 5;
+  box-sizing: border-box;
 }
 
-@keyframes resPulseLight {
-  0% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.5), 0 2px 8px rgba(0, 0, 0, 0.2); }
-  70% { box-shadow: 0 0 0 6px rgba(2, 132, 199, 0), 0 2px 8px rgba(0, 0, 0, 0.2); }
-  100% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0), 0 2px 8px rgba(0, 0, 0, 0.2); }
+.bus-eco-box.manto-box {
+  border: 1.2px solid #f59e0b;
+  box-shadow: 0 0 4px rgba(245, 158, 11, 0.85);
 }
-@keyframes maintPulseLight {
-  0% { box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.5), 0 2px 8px rgba(0, 0, 0, 0.2); }
-  70% { box-shadow: 0 0 0 6px rgba(234, 88, 12, 0), 0 2px 8px rgba(0, 0, 0, 0.2); }
-  100% { box-shadow: 0 0 0 0 rgba(234, 88, 12, 0), 0 2px 8px rgba(0, 0, 0, 0.2); }
+
+/* Pulso suave para unidades estacionadas sobre el SVG (sin afectar la nitidez del texto) */
+.unit-badge.status-reserva.state-idle .bus-svg,
+.unit-badge.status-operacion.state-idle .bus-svg {
+  animation: busPulseBase 2.5s infinite ease-in-out;
+}
+
+.unit-badge.status-mantenimiento .bus-svg {
+  filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.85)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+}
+.unit-badge.status-mantenimiento.state-idle .bus-svg {
+  animation: busPulseMaint 2s infinite ease-in-out;
+}
+
+@keyframes busPulseBase {
+  0%, 100% { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)); }
+  50% { filter: drop-shadow(0 2px 6px rgba(37, 99, 235, 0.65)); }
+}
+
+@keyframes busPulseMaint {
+  0%, 100% {
+    filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.6)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+  }
+  50% {
+    filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.95)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.5));
+  }
 }
 
 /* Tooltip */
@@ -838,136 +891,4 @@
   }
 }
 
-/* ====== BOTONES Y CONTROLES DE PRUEBA SECUENCIAL ====== */
-.test-seq-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: linear-gradient(135deg, #1e3a8a, #2563eb);
-  color: #ffffff;
-  border: none;
-  padding: 5px 12px;
-  border-radius: 8px;
-  font-size: 0.76rem;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.35);
-  transition: all 0.2s ease;
-  white-space: nowrap;
-}
 
-.test-seq-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, #1d4ed8, #1d4ed8);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.45);
-}
-
-.test-seq-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.test-seq-active-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: #f8fafc;
-  padding: 3px 6px;
-  border-radius: 8px;
-  border: 1px solid #e2e8f0;
-}
-
-.test-seq-status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.74rem;
-  color: #1e293b;
-  font-weight: 600;
-  padding: 2px 8px;
-  background: #ffffff;
-  border-radius: 6px;
-  border: 1px solid #cbd5e1;
-}
-
-.test-seq-counter {
-  color: #2563eb;
-  font-weight: 800;
-}
-
-.test-seq-label {
-  color: #334155;
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pulse-amber-dot {
-  width: 8px;
-  height: 8px;
-  background-color: #f59e0b;
-  border-radius: 50%;
-  display: inline-block;
-  box-shadow: 0 0 0 rgba(245, 158, 11, 0.7);
-  animation: pulseAmber 1.4s infinite;
-}
-
-@keyframes pulseAmber {
-  0% {
-    transform: scale(0.95);
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
-  }
-  70% {
-    transform: scale(1);
-    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0);
-  }
-  100% {
-    transform: scale(0.95);
-    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
-  }
-}
-
-.test-seq-btn-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: none;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.test-seq-btn-control.next-btn {
-  background: #3b82f6;
-  color: #ffffff;
-}
-
-.test-seq-btn-control.next-btn:hover {
-  background: #1d4ed8;
-}
-
-.test-seq-btn-control.stop-btn {
-  background: #fee2e2;
-  color: #dc2626;
-  border: 1px solid #fecaca;
-}
-
-.test-seq-btn-control.stop-btn:hover {
-  background: #dc2626;
-  color: #ffffff;
-}
-
-.test-seq-completed-badge {
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: #16a34a;
-  background: #dcfce7;
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid #bbf7d0;
-  animation: fadeIn 0.3s ease;
-}
