@@ -145,6 +145,13 @@
   box-shadow: var(--cc-shadow);
   width: 100%;
   display: block;
+  transition: background 1.5s ease, border-color 1.5s ease, box-shadow 1.5s ease;
+}
+
+.plano-map-wrapper.is-night {
+  background: #0b1120;
+  border-color: #1e293b;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
 }
 
 .map-scroll-area {
@@ -158,7 +165,35 @@
 .floorplan-canvas {
   position: relative;
   width: 100%;
-  aspect-ratio: 1041 / 703;
+  aspect-ratio: 1024 / 684;
+}
+
+/* Capa de atmósfera nocturna gradual para el plano */
+.patio-night-atmosphere {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 85% 75% at 50% 48%,
+    rgba(15, 23, 42, 0.42) 0%,
+    rgba(8, 14, 28, 0.72) 100%
+  );
+  mix-blend-mode: multiply;
+  transition: opacity 2s ease;
+  z-index: 2;
+}
+
+/* Realce y contraste nocturno para unidades y zonas */
+.ambient-night-active .bus-svg {
+  filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.16)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75));
+}
+
+.ambient-night-active .zone-outlines-svg {
+  opacity: 0.75 !important;
+  filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.25));
 }
 
 .floorplan-image {
@@ -211,7 +246,7 @@
   box-shadow: 0 2px 8px rgba(96, 26, 42, 0.3);
 }
 
-.fleet-tab.active.fleet-urbanus {
+.fleet-tab.active.fleet-urbanuss {
   background: #dc2626;
   color: #ffffff;
   box-shadow: 0 2px 8px rgba(220, 38, 38, 0.3);
@@ -328,11 +363,11 @@
   pointer-events: none !important;
 }
 
-/* ====== PINES DE UNIDADES ====== */
+/* ====== PINES DE UNIDADES (DISEÑO AUTOBÚS SEGÚN MODELO DE REFERENCIA) ====== */
 .unit-badge {
   position: absolute;
-  width: 28px;
-  height: 38px;
+  width: 17px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -344,72 +379,96 @@
   transition-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
-.vehicle-shape {
+.unit-badge.state-exiting,
+.unit-badge.state-entering,
+.unit-badge.state-moving-within-base {
+  z-index: 60;
+}
+
+.unit-badge.hover-active {
+  z-index: 95;
+}
+
+.bus-vehicle-container {
   position: relative;
-  width: 20px;
+  width: 17px;
   height: 34px;
-  border-radius: 4px 4px 8px 8px;
-  border: 1.5px solid #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
-  background: var(--vehicle-color, #3a7bd5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+  transition: transform 0.2s ease-out;
 }
 
-.vehicle-shape::before {
-  content: '';
-  position: absolute;
-  top: -1px;
-  left: 2px;
-  width: 5px;
-  height: 5px;
-  background: #ffd54f;
-  border-radius: 50%;
-  box-shadow: 11px 0 0 #ffd54f;
-  z-index: 2;
+.bus-vehicle-container:hover {
+  transform: scale(1.15);
 }
 
-/* Colores por flota */
-.fleet-urbanus .vehicle-shape { background: #dc2626 !important; }
-.fleet-zafiro .vehicle-shape { background: #22c55e !important; }
-.fleet-vagoneta .vehicle-shape { background: #4b7a3e !important; }
-.fleet-orion .vehicle-shape { background: #166534 !important; }
-
-.unit-badge.status-reserva.state-idle .vehicle-shape {
-  animation: resPulseLight 2s infinite;
-}
-.unit-badge.status-mantenimiento.state-idle .vehicle-shape {
-  animation: maintPulseLight 2s infinite;
+.bus-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
 }
 
-.eco-label-bubble {
+/* Cuadro de número económico ampliado, centrado y ultra nítido */
+.bus-eco-box {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  background: var(--cc-card-bg);
-  border: 1px solid var(--cc-border);
-  color: var(--cc-text);
-  font-size: 8px;
-  font-weight: 800;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
+  width: 14.5px;
+  height: 13.5px;
+  background: #ffffff;
+  border: 1px solid #0f172a;
+  border-radius: 2.2px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.12);
-  z-index: 10;
+  font-family: Arial, Helvetica, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-weight: 800;
+  color: #000000;
+  line-height: 1;
+  letter-spacing: 0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   pointer-events: none;
+  user-select: none;
+  z-index: 5;
+  box-sizing: border-box;
 }
 
-@keyframes resPulseLight {
-  0% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0.5), 0 2px 8px rgba(0, 0, 0, 0.2); }
-  70% { box-shadow: 0 0 0 6px rgba(2, 132, 199, 0), 0 2px 8px rgba(0, 0, 0, 0.2); }
-  100% { box-shadow: 0 0 0 0 rgba(2, 132, 199, 0), 0 2px 8px rgba(0, 0, 0, 0.2); }
+.bus-eco-box.manto-box {
+  border: 1.2px solid #f59e0b;
+  box-shadow: 0 0 4px rgba(245, 158, 11, 0.85);
 }
-@keyframes maintPulseLight {
-  0% { box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.5), 0 2px 8px rgba(0, 0, 0, 0.2); }
-  70% { box-shadow: 0 0 0 6px rgba(234, 88, 12, 0), 0 2px 8px rgba(0, 0, 0, 0.2); }
-  100% { box-shadow: 0 0 0 0 rgba(234, 88, 12, 0), 0 2px 8px rgba(0, 0, 0, 0.2); }
+
+/* Pulso suave para unidades estacionadas sobre el SVG (sin afectar la nitidez del texto) */
+.unit-badge.status-reserva.state-idle .bus-svg,
+.unit-badge.status-operacion.state-idle .bus-svg {
+  animation: busPulseBase 2.5s infinite ease-in-out;
+}
+
+.unit-badge.status-mantenimiento .bus-svg {
+  filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.85)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+}
+.unit-badge.status-mantenimiento.state-idle .bus-svg {
+  animation: busPulseMaint 2s infinite ease-in-out;
+}
+
+@keyframes busPulseBase {
+  0%, 100% { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)); }
+  50% { filter: drop-shadow(0 2px 6px rgba(37, 99, 235, 0.65)); }
+}
+
+@keyframes busPulseMaint {
+  0%, 100% {
+    filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.6)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+  }
+  50% {
+    filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.95)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.5));
+  }
 }
 
 /* Tooltip */
@@ -449,6 +508,35 @@
   border-style: solid;
   border-color: var(--cc-border) transparent transparent transparent;
   z-index: -1;
+}
+
+.unit-hover-tooltip.tooltip-below {
+  bottom: auto;
+  top: 130%;
+  animation: tooltipEntranceBelow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.unit-hover-tooltip.tooltip-below::after {
+  top: auto;
+  bottom: 100%;
+  border-color: transparent transparent var(--cc-card-bg) transparent;
+}
+
+.unit-hover-tooltip.tooltip-below::before {
+  top: auto;
+  bottom: 100%;
+  border-color: transparent transparent var(--cc-border) transparent;
+}
+
+@keyframes tooltipEntranceBelow {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .tooltip-header-row {
@@ -667,7 +755,7 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.06);
   flex-shrink: 0;
 }
-.legend-color.fleet-urbanus { background: #dc2626; }
+.legend-color.fleet-urbanuss { background: #dc2626; }
 .legend-color.fleet-zafiro { background: #22c55e; }
 .legend-color.fleet-vagoneta { background: #4b7a3e; }
 .legend-color.fleet-orion { background: #166534; }
@@ -802,3 +890,5 @@
     height: 12px;
   }
 }
+
+

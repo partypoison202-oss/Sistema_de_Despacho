@@ -2,16 +2,14 @@
 import React, { useState, useEffect, useRef, useMemo, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import CONDUCTORES from '../../../data/conductores';
 import API_BASE from '../../../config/api';
 import Swal from 'sweetalert2';
 
 import IOSTimePicker from './IOSTimePicker';
 import { AuthContext } from '../../../context/AuthContext';
 
-const LiveClockSalida = ({ horaCongelada, onGuardar, disabled }) => {
+const LiveClockSalida = ({ horaCongelada }) => {
   const [ahora, setAhora] = useState(new Date());
-  const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
     if (horaCongelada) return;
@@ -23,7 +21,7 @@ const LiveClockSalida = ({ horaCongelada, onGuardar, disabled }) => {
 
   if (horaCongelada) {
     const partes = horaCongelada.split(':');
-    const h24 = parseInt(partes[0] || '0', 10);
+    const h24 = Number.parseInt(partes[0] || '0', 10);
     ampm = h24 >= 12 ? 'P.M.' : 'A.M.';
     horas12 = String(h24 % 12 || 12).padStart(2, '0');
     minutos = String(partes[1] || '00').padStart(2, '0');
@@ -40,11 +38,6 @@ const LiveClockSalida = ({ horaCongelada, onGuardar, disabled }) => {
   }
   
   const horaMostrada = `${horas12}${separador}${minutos}${separador}${segundos} ${ampm}`;
-  
-  const horas24Save = String(ahora.getHours()).padStart(2, '0');
-  const minutosSave = String(ahora.getMinutes()).padStart(2, '0');
-  const segundosSave = String(ahora.getSeconds()).padStart(2, '0');
-  const horaParaGuardar = `${horas24Save}:${minutosSave}:${segundosSave}`;
 
   return (
     <div className="info-card__item">
@@ -67,6 +60,7 @@ export default function UnitInfoPanel({
   selectedOption,
   configActual,
   datosOperativos,
+  setDatosOperativos,
   cargandoDatos,
   tarjetonBusqueda,
   setTarjetonBusqueda,
@@ -98,6 +92,8 @@ export default function UnitInfoPanel({
   const [perdidaCiclos, setPerdidaCiclos] = useState('');
   const [perdidaMotivo, setPerdidaMotivo] = useState('');
   const [perdidaMotivoOtro, setPerdidaMotivoOtro] = useState('');
+  const [nuevaHoraAcople, setNuevaHoraAcople] = useState('');
+  const [dropdownNuevaHoraOpen, setDropdownNuevaHoraOpen] = useState(false);
   const [dropdownMotivoOpen, setDropdownMotivoOpen] = useState(false);
   const [dropdownCiclosOpen, setDropdownCiclosOpen] = useState(false);
   const [huboCorridasPerdidas, setHuboCorridasPerdidas] = useState(false);
@@ -119,7 +115,8 @@ export default function UnitInfoPanel({
   const [formObservaciones, setFormObservaciones] = useState('');
 
 
-  const isReservaOrMantenimiento = datosOperativos.estatus === 'RESERVA' || datosOperativos.estatus === 'MANTENIMIENTO' || datosOperativos.estatus === 'PERCANCE';
+  const estatusNormalizado = String(datosOperativos.estatus || '').trim().toLowerCase();
+  const isReservaOrMantenimiento = ['reserva', 'mantenimiento', 'percance', 'no_programada'].includes(estatusNormalizado);
 
 
   // Inicializar hora de salida de patio y observaciones desde datosOperativos
@@ -199,7 +196,7 @@ export default function UnitInfoPanel({
       document.body.style.width = '';
       document.body.style.overflow = '';
       if (scrollY) {
-        window.scrollTo(0, parseInt(scrollY || '0'));
+        window.scrollTo(0, Number.parseInt(scrollY || '0', 10));
         document.body.removeAttribute('data-scroll-y');
       }
     }
@@ -224,10 +221,21 @@ export default function UnitInfoPanel({
   const motivoRef = useRef(null);
 
   useEffect(() => {
-    setPerdidaCiclos(datosOperativos.ciclo || '');
-    setPerdidaMotivo(datosOperativos.motivo || '');
-    setHuboCorridasPerdidas(!!datosOperativos.ciclo);
-  }, [datosOperativos]);
+    const ciclosVal = datosOperativos.ciclo || '';
+    const motivoVal = datosOperativos.motivo || '';
+    const conocidas = ['FALLA MECÁNICA', 'ACCIDENTE', 'TRÁFICO', 'FALTA DE OPERADOR', 'FALTA DE UNIDAD'];
+    
+    setPerdidaCiclos(ciclosVal);
+    if (motivoVal && !conocidas.includes(motivoVal)) {
+      setPerdidaMotivo('OTRO');
+      setPerdidaMotivoOtro(motivoVal);
+    } else {
+      setPerdidaMotivo(motivoVal);
+      setPerdidaMotivoOtro('');
+    }
+    setNuevaHoraAcople(datosOperativos.nuevaHoraAcople || '');
+    setHuboCorridasPerdidas(Boolean(ciclosVal));
+  }, [datosOperativos, selectedOption]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -271,21 +279,22 @@ export default function UnitInfoPanel({
     { value: '10', label: '10' },
   ];
 
-  const handleToggleCorridasPerdidas = async (valor) => {
+  const handleToggleCorridasPerdidas = (valor) => {
     setHuboCorridasPerdidas(valor);
     if (!valor) {
       setPerdidaCiclos('');
       setPerdidaMotivo('');
+      setNuevaHoraAcople('');
       setDropdownCiclosOpen(false);
-      await handleSavePerdida(null, null);
     }
   };
 
-  const handleSavePerdida = async (cicloVal, motivoVal) => {
+  const handleSavePerdida = async (cicloVal, motivoVal, nuevaHoraAcopleVal = null, silent = false) => {
     setGuardandoPerdida(true);
     try {
       const token = (localStorage.getItem('token') || sessionStorage.getItem('token'));
       const ecoNum = selectedOption.replace(/\D/g, '');
+      const horaAcopleAEnviar = nuevaHoraAcopleVal !== null ? nuevaHoraAcopleVal : (nuevaHoraAcople || null);
       const response = await fetch(`${API_BASE}/api/despacho/actualizar-adicionales`, {
         method: 'POST',
         headers: {
@@ -296,32 +305,41 @@ export default function UnitInfoPanel({
           tipo: configActual.id,
           numero_eco: ecoNum,
           ciclo: cicloVal || null,
-          motivo: motivoVal || null
+          motivo: motivoVal || null,
+          nueva_hora_acople: horaAcopleAEnviar || null,
         })
       });
       const result = await response.json();
       if (response.ok && result.status === 'success') {
-        const Swal = (await import('sweetalert2')).default;
-        if (cicloVal) {
-          Swal.fire({
-            icon: 'success',
-            title: 'Registro Actualizado',
-            text: 'Corrida perdida guardada correctamente.',
-            confirmButtonColor: '#c29b53',
-            timer: 2000
-          });
-        } else if (datosOperativos.ciclo) {
-          Swal.fire({
-            icon: 'success',
-            title: 'Registro Actualizado',
-            text: 'Se eliminó el registro de corrida perdida.',
-            confirmButtonColor: '#c29b53',
-            timer: 2000
-          });
+        if (!silent) {
+          const Swal = (await import('sweetalert2')).default;
+          if (cicloVal) {
+            Swal.fire({
+              icon: 'success',
+              title: 'Registro Actualizado',
+              text: 'Datos operativos guardados correctamente.',
+              confirmButtonColor: '#c29b53',
+              timer: 2000
+            });
+          } else if (datosOperativos.ciclo) {
+            Swal.fire({
+              icon: 'success',
+              title: 'Registro Actualizado',
+              text: 'Se eliminó el registro de corrida perdida.',
+              confirmButtonColor: '#c29b53',
+              timer: 2000
+            });
+          }
         }
-        datosOperativos.ciclo = cicloVal || '';
-        datosOperativos.motivo = motivoVal || '';
-      } else {
+        if (setDatosOperativos) {
+          setDatosOperativos(prev => ({
+            ...prev,
+            ciclo: cicloVal || '',
+            motivo: motivoVal || '',
+            nuevaHoraAcople: horaAcopleAEnviar || ''
+          }));
+        }
+      } else if (!silent) {
         const Swal = (await import('sweetalert2')).default;
         Swal.fire({
           icon: 'error',
@@ -430,9 +448,9 @@ export default function UnitInfoPanel({
   const getConductorDisplay = () => {
     const val = datosOperativos.conductor;
     if (!val || val === 'Sin conductor') return 'No asignado';
-    const isNum = !isNaN(val) && String(val).trim() !== '';
-    if (isNum) {
-      const found = CONDUCTORES.find(c => c.id === Number(val));
+    const isNum = !Number.isNaN(Number(val)) && String(val).trim() !== '';
+    if (isNum && Array.isArray(conductoresDisponibles)) {
+      const found = conductoresDisponibles.find(c => String(c.id) === String(val) || String(c.tarjeton) === String(val));
       if (found) return found.nombre;
     }
     return val;
@@ -1008,83 +1026,156 @@ export default function UnitInfoPanel({
                           />
                         </div>
                       )}
+
+                      <div style={{ gridColumn: '1 / -1', marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                        <span className="info-card__label" style={{ fontSize: '0.75rem', fontWeight: 700, color: '#856404' }}>
+                          NUEVA HORA DE ACOPLE
+                        </span>
+                        <input
+                          type="time"
+                          className="interactive-input"
+                          style={{
+                            width: '100%',
+                            padding: '0 0.85rem',
+                            height: '2.3rem',
+                            fontSize: '0.9rem',
+                            background: 'var(--tw-color-white)',
+                            borderRadius: '0.5rem',
+                            border: '1px solid #d1d5db'
+                          }}
+                          value={nuevaHoraAcople}
+                          onChange={(e) => setNuevaHoraAcople(e.target.value)}
+                        />
+                      </div>
                     </div>
                   </>
                 )}
               </div>
             )}
 
-            <div style={{ gridColumn: '1 / -1', display: 'flex', marginTop: '1rem' }} className="animate-fade-in-up">
-               <button
-                  type="button"
-                  disabled={isPlataforma || isReservaOrMantenimiento || guardandoSalida || !!salidaCongelada || (huboCorridasPerdidas && (!perdidaCiclos || !perdidaMotivo || (perdidaMotivo === 'OTRO' && !perdidaMotivoOtro.trim())))}
-                  onClick={async () => {
-                    setGuardandoSalida(true);
-                    const now = new Date();
-                    const horas24 = String(now.getHours()).padStart(2, '0');
-                    const minutos = String(now.getMinutes()).padStart(2, '0');
-                    const segundos = String(now.getSeconds()).padStart(2, '0');
-                    const horaParaGuardar = `${horas24}:${minutos}:${segundos}`;
-                    
-                    try {
-                      if (handleSaveHoras) {
-                        await handleSaveHoras(formHoraSalidaPatio, calculatedAcople, horaParaGuardar, observaciones);
-                        
-                        if (huboCorridasPerdidas && perdidaCiclos && perdidaMotivo) {
-                          const finalMotivo = perdidaMotivo === 'OTRO' ? perdidaMotivoOtro.trim() : perdidaMotivo;
-                          await handleSavePerdida(perdidaCiclos, finalMotivo);
+            {/* Botón VALIDAR / VALIDADO */}
+            {(() => {
+              const yaValidado = Boolean(salidaCongelada || datosOperativos.horaRealSalidaPatio);
+              const motivoActual = (perdidaMotivo === 'OTRO' ? perdidaMotivoOtro.trim() : perdidaMotivo) || '';
+              const ciclosGuardados = datosOperativos.ciclo || '';
+              const motivoGuardado = datosOperativos.motivo || '';
+              const nuevaHoraGuardada = datosOperativos.nuevaHoraAcople || '';
+
+              const tieneCambiosPendientes =
+                (huboCorridasPerdidas && (
+                  !ciclosGuardados ||
+                  String(perdidaCiclos || '') !== String(ciclosGuardados) ||
+                  motivoActual !== String(motivoGuardado) ||
+                  String(nuevaHoraAcople || '') !== String(nuevaHoraGuardada)
+                )) ||
+                (!huboCorridasPerdidas && Boolean(ciclosGuardados));
+
+              const validacionCiclosIncompleta =
+                huboCorridasPerdidas && (!perdidaCiclos || !perdidaMotivo || (perdidaMotivo === 'OTRO' && !perdidaMotivoOtro.trim()));
+
+              const botonDeshabilitado =
+                isPlataforma ||
+                isReservaOrMantenimiento ||
+                guardandoSalida ||
+                validacionCiclosIncompleta ||
+                (yaValidado && !tieneCambiosPendientes);
+
+              const textoBoton = yaValidado && !tieneCambiosPendientes ? 'VALIDADO' : 'VALIDAR';
+
+              return (
+                <div style={{ gridColumn: '1 / -1', display: 'flex', marginTop: '1rem' }} className="animate-fade-in-up">
+                   <button
+                      type="button"
+                      disabled={botonDeshabilitado}
+                      onClick={async () => {
+                        setGuardandoSalida(true);
+                        const yaTeniaSalida = Boolean(salidaCongelada || datosOperativos.horaRealSalidaPatio);
+                        let horaParaGuardar = null;
+                        if (!yaTeniaSalida) {
+                          const now = new Date();
+                          const horas24 = String(now.getHours()).padStart(2, '0');
+                          const minutos = String(now.getMinutes()).padStart(2, '0');
+                          const segundos = String(now.getSeconds()).padStart(2, '0');
+                          horaParaGuardar = `${horas24}:${minutos}:${segundos}`;
                         }
 
-                        setSalidaCongelada(horaParaGuardar);
-                        const Swal = (await import('sweetalert2')).default;
-                        Swal.fire({
-                          icon: 'success',
-                          title: 'Registro Guardado',
-                          text: `Se registró la salida a las ${horaParaGuardar}`,
-                          confirmButtonColor: '#601a2a',
-                          timer: 2000,
-                          showConfirmButton: false,
-                        });
-                      }
-                    } catch (e) {
-                      console.error(e);
-                      const Swal = (await import('sweetalert2')).default;
-                      Swal.fire({
-                        icon: 'error',
-                        title: 'No se pudo validar',
-                        text: e.message || 'Hubo un error al validar la unidad.',
-                        confirmButtonColor: '#601a2a'
-                      });
-                    } finally {
-                      setGuardandoSalida(false);
-                    }
-                  }}
-                  className="interactive-input"
-                  style={{
-                    width: '100%',
-                    padding: '0 1.5rem',
-                    height: '2.5rem',
-                    background: '#601a2a',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '0.5rem',
-                    fontWeight: 700,
-                    fontSize: '0.95rem',
-                    cursor: (isPlataforma || isReservaOrMantenimiento || guardandoSalida || !!salidaCongelada || (huboCorridasPerdidas && (!perdidaCiclos || !perdidaMotivo))) ? 'not-allowed' : 'pointer',
-                    opacity: (isPlataforma || isReservaOrMantenimiento || guardandoSalida || !!salidaCongelada || (huboCorridasPerdidas && (!perdidaCiclos || !perdidaMotivo))) ? 0.5 : 1,
-                    transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.5rem'
-                  }}
-                >
-                  {guardandoSalida && (
-                    <span className="spinner" style={{ width: '14px', height: '14px', borderWidth: '2px', borderColor: 'rgba(255,255,255,0.3)', borderTopColor: '#ffffff', flexShrink: 0, aspectRatio: '1', boxSizing: 'border-box' }}></span>
-                  )}
-                  {salidaCongelada ? 'VALIDADO' : 'VALIDAR'}
-                </button>
-            </div>
+                        const finalMotivo = (huboCorridasPerdidas && perdidaMotivo) ? (perdidaMotivo === 'OTRO' ? perdidaMotivoOtro.trim() : perdidaMotivo) : null;
+                        const finalCiclo = (huboCorridasPerdidas && perdidaCiclos) ? perdidaCiclos : null;
+                        const finalNuevaHoraAcople = (huboCorridasPerdidas && nuevaHoraAcople) ? nuevaHoraAcople : null;
+                        
+                        try {
+                          if (handleSaveHoras) {
+                            await handleSaveHoras(
+                              formHoraSalidaPatio,
+                              calculatedAcople,
+                              horaParaGuardar,
+                              observaciones,
+                              finalNuevaHoraAcople,
+                              finalCiclo,
+                              finalMotivo
+                            );
+
+                            if (horaParaGuardar) {
+                              setSalidaCongelada(horaParaGuardar);
+                            }
+
+                            if (onUpdate) {
+                              onUpdate();
+                            }
+
+                            const Swal = (await import('sweetalert2')).default;
+                            Swal.fire({
+                              icon: 'success',
+                              title: yaTeniaSalida ? 'Datos Actualizados' : 'Registro Guardado',
+                              text: yaTeniaSalida
+                                ? 'Datos operativos y nueva hora de acople guardados correctamente.'
+                                : `Se registró la salida a las ${horaParaGuardar}`,
+                              confirmButtonColor: '#601a2a',
+                              timer: 2000,
+                              showConfirmButton: false,
+                            });
+                          }
+                        } catch (e) {
+                          console.error(e);
+                          const Swal = (await import('sweetalert2')).default;
+                          Swal.fire({
+                            icon: 'error',
+                            title: 'No se pudo validar',
+                            text: e.message || 'Hubo un error al validar la unidad.',
+                            confirmButtonColor: '#601a2a'
+                          });
+                        } finally {
+                          setGuardandoSalida(false);
+                        }
+                      }}
+                      className="interactive-input"
+                      style={{
+                        width: '100%',
+                        padding: '0 1.5rem',
+                        height: '2.5rem',
+                        background: '#601a2a',
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '0.5rem',
+                        fontWeight: 700,
+                        fontSize: '0.95rem',
+                        cursor: botonDeshabilitado ? 'not-allowed' : 'pointer',
+                        opacity: botonDeshabilitado ? 0.5 : 1,
+                        transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.5rem'
+                      }}
+                    >
+                      {guardandoSalida && (
+                        <span className="spinner" style={{ width: '14px', height: '14px', borderWidth: '2px', borderColor: 'rgba(255,255,255,0.3)', borderTopColor: '#ffffff', flexShrink: 0, aspectRatio: '1', boxSizing: 'border-box' }}></span>
+                      )}
+                      {textoBoton}
+                    </button>
+                </div>
+              );
+            })()}
             {/* INCORPORAR / DESINCORPORAR para PLATAFORMA */}
             {isPlataforma && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1rem', width: '100%' }}>

@@ -384,6 +384,8 @@ class DespachoController extends Controller
         $hasHoraEncierro = Cache::remember('col_info_op_hora_encierro', 86400, fn() => Schema::hasColumn('informacion_operativa', 'hora_encierro'));
         $hasHoraRealSalidaPatio = Cache::remember('col_info_op_hora_real_salida_patio', 86400, fn() => Schema::hasColumn('informacion_operativa', 'hora_real_salida_patio'));
         $hasHoraSalida = Cache::remember('col_info_op_hora_salida', 86400, fn() => Schema::hasColumn('informacion_operativa', 'hora_salida'));
+        $hasPatioNorte = Cache::remember('col_info_op_patio_norte', 86400, fn() => Schema::hasColumn('informacion_operativa', 'patio_norte'));
+        $hasNuevaHoraAcople = Cache::remember('col_info_op_nueva_hora_acople', 86400, fn() => Schema::hasColumn('informacion_operativa', 'nueva_hora_acople'));
         $colSalidaPatio = $hasHoraRealSalidaPatio
             ? 'informacion_operativa.hora_real_salida_patio'
             : ($hasHoraSalida ? 'informacion_operativa.hora_salida as hora_real_salida_patio' : DB::raw('NULL as hora_real_salida_patio'));
@@ -406,8 +408,11 @@ class DespachoController extends Controller
                 'informacion_operativa.nombre_maniobrista',
                 'informacion_operativa.falla',
                 'informacion_operativa.corridas',
+                'informacion_operativa.ciclo',
+                'informacion_operativa.motivo',
                 'informacion_operativa.hora_salida_patio',
                 'informacion_operativa.acople',
+                $hasNuevaHoraAcople ? 'informacion_operativa.nueva_hora_acople' : DB::raw('NULL as nueva_hora_acople'),
                 $colSalidaPatio,
                 $hasHoraEncierro ? 'informacion_operativa.hora_encierro' : DB::raw('NULL as hora_encierro'),
                 'informacion_operativa.folio_mantenimiento',
@@ -416,6 +421,7 @@ class DespachoController extends Controller
                 'informacion_operativa.falla_reportada',
                 'informacion_operativa.diagnostico',
                 'informacion_operativa.transporte_patio_norte',
+                $hasPatioNorte ? 'informacion_operativa.patio_norte' : DB::raw('false as patio_norte'),
                 'informacion_operativa.mantenimiento_conductor',
                 'informacion_operativa.mantenimiento_tarjeton',
                 'informacion_operativa.mantenimiento_ruta',
@@ -537,6 +543,9 @@ class DespachoController extends Controller
             $corridasEfectivas = $unidad->corridas ?: ($encierro?->corridas ?: $despacho?->corridas);
             $horaSalidaPatioEfectiva = $unidad->hora_salida_patio ?: ($encierro?->hora_salida_patio ?: $despacho?->hora_salida_patio);
             $acopleEfectivo = $unidad->acople ?: ($encierro?->acople ?: $despacho?->acople);
+            $nuevaHoraAcopleEfectiva = $unidad->nueva_hora_acople ?: (($encierro?->nueva_hora_acople ?? null) ?: ($despacho?->nueva_hora_acople ?? null));
+            $cicloEfectivo = $unidad->ciclo ?: (($encierro?->ciclo ?? null) ?: ($despacho?->ciclo ?? null));
+            $motivoEfectivo = $unidad->motivo ?: (($encierro?->motivo ?? null) ?: ($despacho?->motivo ?? null));
 
             $titularConductorResp = $conductorOperativo ?? null;
             $titularTarjetonResp = $tarjetonOperativo ?? '';
@@ -626,8 +635,11 @@ class DespachoController extends Controller
                 'nombre_maniobrista' => $unidad->nombre_maniobrista,
                 'falla' => $unidad->falla,
                 'corridas' => $corridasEfectivas,
+                'ciclo' => $cicloEfectivo,
+                'motivo' => $motivoEfectivo,
                 'hora_salida_patio' => $horaSalidaPatioEfectiva,
                 'acople' => $acopleEfectivo,
+                'nueva_hora_acople' => $nuevaHoraAcopleEfectiva,
                 'hora_real_salida_patio' => $horaRealSalida,
                 'hora_encierro' => $unidad->hora_encierro ?? ($encierro?->hora_encierro ?? null),
                 'folio_mantenimiento' => $unidad->folio_mantenimiento,
@@ -636,6 +648,7 @@ class DespachoController extends Controller
                 'falla_reportada' => $unidad->falla_reportada,
                 'diagnostico' => $unidad->diagnostico,
                 'transporte_patio_norte' => $unidad->transporte_patio_norte,
+                'patio_norte' => filter_var($unidad->patio_norte ?? false, FILTER_VALIDATE_BOOLEAN),
                 'mantenimiento_conductor' => $unidad->mantenimiento_conductor,
                 'mantenimiento_tarjeton' => $unidad->mantenimiento_tarjeton,
                 'mantenimiento_ruta' => $unidad->mantenimiento_ruta,
@@ -741,6 +754,7 @@ class DespachoController extends Controller
                 ->first();
 
             $hasHoraEncierro = Schema::hasColumn('informacion_operativa', 'hora_encierro');
+            $hasNuevaHoraAcople = Schema::hasColumn('informacion_operativa', 'nueva_hora_acople');
             $hasHoraRealSalidaPatio = Schema::hasColumn('informacion_operativa', 'hora_real_salida_patio');
             $hasHoraSalida = Schema::hasColumn('informacion_operativa', 'hora_salida');
             $colSalidaPatio = $hasHoraRealSalidaPatio
@@ -750,7 +764,9 @@ class DespachoController extends Controller
             $info = DB::table('informacion_operativa')
                 ->join('unidades', 'informacion_operativa.unidad_id', '=', 'unidades.id')
                 ->where('unidades.numero_eco', $numeroEcoClean)
-                ->whereIn(DB::raw('LOWER(informacion_operativa.tipo)'), $tiposBusqueda)
+                ->when($unidadBase, function ($q) use ($unidadBase) {
+                    $q->where('informacion_operativa.unidad_id', $unidadBase->id);
+                })
                 ->select(
                     'informacion_operativa.ruta',
                     'informacion_operativa.nombre_conductor',
@@ -771,6 +787,7 @@ class DespachoController extends Controller
                     'informacion_operativa.firma_base64',
                     'informacion_operativa.hora_salida_patio',
                     'informacion_operativa.acople',
+                    $hasNuevaHoraAcople ? 'informacion_operativa.nueva_hora_acople' : DB::raw('NULL as nueva_hora_acople'),
                     $colSalidaPatio,
                     $hasHoraEncierro ? 'informacion_operativa.hora_encierro' : DB::raw('NULL as hora_encierro'),
                     'informacion_operativa.observaciones',
@@ -862,6 +879,11 @@ class DespachoController extends Controller
                     default => 'operacion',
                 };
 
+                // Si ya tiene hora real de salida registrada, está en operación
+                if (! empty($info->hora_real_salida_patio) && $estatus === 'reserva') {
+                    $estatus = 'operacion';
+                }
+
                 // Verificar si hubo un encierro hoy
                 $encierroHoy = DB::table('historial_operativo')
                     ->where('unidad_id', $unidadBase->id)
@@ -897,6 +919,7 @@ class DespachoController extends Controller
                         $info->ciclo = $encierroHoy->ciclo ?: $info->ciclo;
                         $info->hora_salida_patio = $encierroHoy->hora_salida_patio ?: ($info->hora_salida_patio ?: $despachoHoy?->hora_salida_patio);
                         $info->acople = $encierroHoy->acople ?: ($info->acople ?: $despachoHoy?->acople);
+                        $info->nueva_hora_acople = ($encierroHoy->nueva_hora_acople ?? null) ?: ($info->nueva_hora_acople ?: ($despachoHoy->nueva_hora_acople ?? null));
                         $info->hora_real_salida_patio = $encierroHoy->hora_real_salida_patio ?? ($encierroHoy->hora_salida ?? ($info->hora_real_salida_patio ?: $horaSalidaHistVal));
                         $info->relevo_conductor = $encierroHoy->relevo_conductor ?: $info->relevo_conductor;
                         $info->relevo_tarjeton = $encierroHoy->relevo_tarjeton ?: $info->relevo_tarjeton;
@@ -906,10 +929,6 @@ class DespachoController extends Controller
                         $info->nombre_conductor = null;
                         $info->numero_tarjeton = null;
                         $info->corridas = null;
-                        $info->ciclo = null;
-                        $info->hora_salida_patio = null;
-                        $info->acople = null;
-                        $info->hora_real_salida_patio = null;
                         $info->relevo_conductor = null;
                         $info->relevo_tarjeton = null;
                         $info->relevo_hora = null;
@@ -1019,6 +1038,10 @@ class DespachoController extends Controller
             $conductorEfectivo = $titularConductorResp;
             $tarjetonEfectivo = ($titularTarjetonResp !== null && $titularTarjetonResp !== '') ? $titularTarjetonResp : '';
 
+            if ($info) {
+                \Log::info('[obtenerDetalleUnidad] eco: '.$numeroEcoClean.' -> ciclo: '.($info->ciclo ?? 'null').', motivo: '.($info->motivo ?? 'null').', nueva_hora_acople: '.($info->nueva_hora_acople ?? 'null').', hora_real_salida_patio: '.($info->hora_real_salida_patio ?? 'null'));
+            }
+
             return response()->json(
                 $info ? [
                     'status' => 'success',
@@ -1046,6 +1069,7 @@ class DespachoController extends Controller
                     'firma_base64' => $info->firma_base64,
                     'hora_salida_patio' => $info->hora_salida_patio,
                     'acople' => $info->acople,
+                    'nueva_hora_acople' => $info->nueva_hora_acople ?? null,
                     'hora_real_salida_patio' => $info->hora_real_salida_patio,
                     'hora_encierro' => $info->hora_encierro ?? null,
                     'observaciones' => $info->observaciones,
@@ -3472,15 +3496,19 @@ class DespachoController extends Controller
             'corridas' => 'nullable|integer',
             'ciclo' => 'nullable|string|max:50',
             'motivo' => 'nullable|string|max:150',
+            'nueva_hora_acople' => 'nullable|string|max:50',
         ]);
 
-        $tipoNormalizado = strtolower(trim($request->tipo));
+        $tiposBusqueda = self::normalizarTiposTransporte($request->tipo);
         $numeroEcoClean = str_pad(trim($request->numero_eco), 3, '0', STR_PAD_LEFT);
 
+        $unidad = DB::table('unidades')->where('numero_eco', $numeroEcoClean)->first();
+        if (! $unidad) {
+            return response()->json(['status' => 'error', 'message' => 'Unidad no encontrada'], 404);
+        }
+
         $registro = DB::table('informacion_operativa')
-            ->join('unidades', 'informacion_operativa.unidad_id', '=', 'unidades.id')
-            ->where('unidades.numero_eco', $numeroEcoClean)
-            ->whereRaw('LOWER(informacion_operativa.tipo) = ?', [$tipoNormalizado])
+            ->where('unidad_id', $unidad->id)
             ->select(
                 'informacion_operativa.id',
                 'informacion_operativa.unidad_id',
@@ -3509,12 +3537,32 @@ class DespachoController extends Controller
         if ($request->has('motivo')) {
             $updateData['motivo'] = $request->motivo;
         }
+        if ($request->has('nueva_hora_acople')) {
+            $updateData['nueva_hora_acople'] = $request->nueva_hora_acople;
+        }
 
         try {
             if (! empty($updateData)) {
-                DB::table('informacion_operativa')
-                    ->where('id', $registro->id)
-                    ->update($updateData);
+                $targetCols = Cache::remember('cols_informacion_operativa', 86400, fn() => array_flip(Schema::getColumnListing('informacion_operativa')));
+                $filteredUpdate = array_intersect_key($updateData, $targetCols);
+
+                if (! empty($filteredUpdate)) {
+                    DB::table('informacion_operativa')
+                        ->where('id', $registro->id)
+                        ->update($filteredUpdate);
+
+                    $hasHistorial = Cache::remember('table_historial_operativo', 86400, fn() => Schema::hasTable('historial_operativo'));
+                    if ($hasHistorial) {
+                        $histCols = Cache::remember('cols_historial_operativo', 86400, fn() => array_flip(Schema::getColumnListing('historial_operativo')));
+                        $histFiltered = array_intersect_key($filteredUpdate, $histCols);
+                        if (! empty($histFiltered)) {
+                            DB::table('historial_operativo')
+                                ->where('unidad_id', $registro->unidad_id)
+                                ->where('fecha_historial', Carbon::now('America/Mexico_City')->toDateString())
+                                ->update($histFiltered);
+                        }
+                    }
+                }
 
                 // Logica para sumar o restar faltas si el motivo cambia a/desde "Falta de Operador"
                 if ($request->has('motivo') && ! empty($registro->numero_tarjeton)) {
@@ -3666,6 +3714,9 @@ class DespachoController extends Controller
             'hora_encierro' => 'nullable|string',
             'hora_real_salida_patio' => 'nullable|string',
             'observaciones' => 'nullable|string|max:150',
+            'nueva_hora_acople' => 'nullable|string|max:50',
+            'ciclo' => 'nullable|string|max:50',
+            'motivo' => 'nullable|string|max:150',
         ]);
 
         \Log::info('[actualizarHoras] Payload: ', $request->all());
@@ -3689,7 +3740,6 @@ class DespachoController extends Controller
                 // Ahora obtenemos el registro operativo con bloqueo para evitar concurrencia
                 $registro = DB::table('informacion_operativa')
                     ->where('unidad_id', $unidad->id)
-                    ->whereIn(DB::raw('LOWER(tipo)'), $tiposBusqueda)
                     ->lockForUpdate()
                     ->first();
 
@@ -3700,13 +3750,11 @@ class DespachoController extends Controller
                     ], 404);
                 }
 
-                // Verificación de concurrencia para la validación de salida
+                // Verificación y preservación de hora real de salida
+                $esNuevaValidacion = false;
                 if ($request->has('hora_real_salida_patio') && ! empty($request->hora_real_salida_patio)) {
-                    if (! empty($registro->hora_real_salida_patio)) {
-                        return response()->json([
-                            'status' => 'error',
-                            'message' => 'Esta unidad ya fue validada por otro usuario (Concurrencia).',
-                        ], 422);
+                    if (empty($registro->hora_real_salida_patio)) {
+                        $esNuevaValidacion = true;
                     }
                 }
 
@@ -3719,11 +3767,27 @@ class DespachoController extends Controller
                     $updateData['hora_encierro'] = $request->hora_encierro;
                 }
 
+                if ($request->has('nueva_hora_acople')) {
+                    $updateData['nueva_hora_acople'] = $request->nueva_hora_acople;
+                }
+                if ($request->has('ciclo')) {
+                    $updateData['ciclo'] = $request->ciclo;
+                }
+                if ($request->has('motivo')) {
+                    $updateData['motivo'] = $request->motivo;
+                }
+
                 if ($request->has('hora_real_salida_patio')) {
-                    $updateData['hora_real_salida_patio'] = $request->hora_real_salida_patio;
-                    if (! empty($request->hora_real_salida_patio)) {
+                    if (empty($registro->hora_real_salida_patio)) {
+                        $updateData['hora_real_salida_patio'] = $request->hora_real_salida_patio;
+                        if (! empty($request->hora_real_salida_patio)) {
+                            $updateData['estatus'] = 'operacion';
+                            $updateData['fecha_registro'] = Carbon::now('America/Mexico_City')->toDateString();
+                        }
+                    } else {
+                        // Preservar la hora real original si ya estaba validada
+                        $updateData['hora_real_salida_patio'] = $registro->hora_real_salida_patio;
                         $updateData['estatus'] = 'operacion';
-                        $updateData['fecha_registro'] = Carbon::now('America/Mexico_City')->toDateString();
                     }
                 }
 
@@ -3747,15 +3811,27 @@ class DespachoController extends Controller
                     $updateData['observaciones'] = $request->observaciones;
                 }
 
-                $targetCols = array_flip(Schema::getColumnListing('informacion_operativa'));
+                $targetCols = Cache::remember('cols_informacion_operativa', 86400, fn() => array_flip(Schema::getColumnListing('informacion_operativa')));
                 $filteredUpdate = array_intersect_key($updateData, $targetCols);
 
                 DB::table('informacion_operativa')
                     ->where('id', $registro->id)
                     ->update($filteredUpdate);
 
+                $hasHistorial = Cache::remember('table_historial_operativo', 86400, fn() => Schema::hasTable('historial_operativo'));
+                if ($hasHistorial) {
+                    $histCols = Cache::remember('cols_historial_operativo', 86400, fn() => array_flip(Schema::getColumnListing('historial_operativo')));
+                    $histFiltered = array_intersect_key($filteredUpdate, $histCols);
+                    if (! empty($histFiltered)) {
+                        DB::table('historial_operativo')
+                            ->where('unidad_id', $registro->unidad_id)
+                            ->where('fecha_historial', Carbon::now('America/Mexico_City')->toDateString())
+                            ->update($histFiltered);
+                    }
+                }
+
                 // Registrar acción detallada en la bitácora de cambios
-                if ($request->filled('hora_real_salida_patio')) {
+                if ($esNuevaValidacion && $request->filled('hora_real_salida_patio')) {
                     self::registrarAsistenciaDespacho(
                         $registro->unidad_id,
                         $request->hora_real_salida_patio,
@@ -3804,7 +3880,10 @@ class DespachoController extends Controller
                     'hora_salida_patio' => $request->hora_salida_patio,
                     'acople' => $request->acople,
                     'hora_encierro' => $request->hora_encierro ?? $registro->hora_encierro,
-                    'hora_real_salida_patio' => $request->hora_real_salida_patio ?? null,
+                    'hora_real_salida_patio' => $updateData['hora_real_salida_patio'] ?? ($registro->hora_real_salida_patio ?? null),
+                    'ciclo' => $request->ciclo ?? ($registro->ciclo ?? null),
+                    'motivo' => $request->motivo ?? ($registro->motivo ?? null),
+                    'nueva_hora_acople' => $request->nueva_hora_acople ?? ($registro->nueva_hora_acople ?? null),
                 ], 200);
             });
         } catch (\Exception $e) {
@@ -3829,6 +3908,7 @@ class DespachoController extends Controller
 
         $hasRelevo = self::hasCol('informacion_operativa', 'relevo_tarjeton');
         $hasHoraEncierro = self::hasCol('informacion_operativa', 'hora_encierro');
+        $hasNuevaHoraAcople = self::hasCol('informacion_operativa', 'nueva_hora_acople');
         $hasHoraRealSalidaPatio = self::hasCol('informacion_operativa', 'hora_real_salida_patio');
         $hasHoraSalida = self::hasCol('informacion_operativa', 'hora_salida');
 
@@ -3888,6 +3968,7 @@ class DespachoController extends Controller
                 'informacion_operativa.firma_base64',
                 'informacion_operativa.hora_salida_patio',
                 'informacion_operativa.acople',
+                $hasNuevaHoraAcople ? 'informacion_operativa.nueva_hora_acople' : DB::raw('NULL as nueva_hora_acople'),
                 $hasHoraEncierro ? 'informacion_operativa.hora_encierro' : DB::raw('NULL as hora_encierro'),
                 $colSalidaPatio,
                 'informacion_operativa.patio_norte',
@@ -4003,6 +4084,9 @@ class DespachoController extends Controller
                 'HORA_DE_ACOPLE' => $isDesincorporada ? null : $reg->hora_salida_patio,
                 'HORA_PROGRAMADA' => $isDesincorporada ? null : $reg->hora_salida_patio,
                 'ACOPLE' => $isDesincorporada ? null : $reg->acople,
+                'acople' => $isDesincorporada ? null : $reg->acople,
+                'NUEVA_HORA_ACOPLE' => $reg->nueva_hora_acople ?? null,
+                'nueva_hora_acople' => $reg->nueva_hora_acople ?? null,
                 'HORA_ENCIERRO' => $reg->hora_encierro,
                 'hora_encierro' => $reg->hora_encierro,
                 'HORA_SALIDA' => $horaSalidaEfectiva,
