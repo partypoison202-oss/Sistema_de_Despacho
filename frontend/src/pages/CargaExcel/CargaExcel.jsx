@@ -50,6 +50,16 @@ const ETIQUETAS_GRUPO = {
   FALLA: 'Falla/Ciclo/Motivo',
 };
 
+const ESTATUS_NO_OPERATIVOS = new Set(['mantenimiento', 'percance', 'reserva']);
+
+const normalizeEcoKey = (eco) => String(eco ?? '').trim().replace(/^0+/, '') || '0';
+
+const normalizarEstatusFila = (estatus) => {
+  const st = String(estatus || '').trim().toLowerCase();
+  if (st.includes('no_programada') || st.includes('no programada')) return 'reserva';
+  return st;
+};
+
 const valorComparable = (v) => {
   if (v === null || v === undefined || v === false) return '';
   if (typeof v === 'object') return JSON.stringify(v);
@@ -57,6 +67,93 @@ const valorComparable = (v) => {
 };
 
 const mismoValor = (a, b, k) => valorComparable(a?.[k]) === valorComparable(b?.[k]);
+
+// Detecta relevos asignados a unidades que están fuera de operación en el servidor
+// (ej. enviadas a mantenimiento/reserva o reemplazadas por Mesa de Control mientras se editaba).
+// Permite que usuarios de Programación/Pasteles activen intencionalmente una unidad de reserva a operación.
+const detectarRelevosEnUnidadesNoOperativas = ({ modificadas, baseline, frescos, isRelevos }) => {
+  const invalidas = [];
+  const invalidEcoKeys = new Set();
+
+  modificadas.forEach((row) => {
+    const eco = String(row.ECONOMICO ?? '');
+    const ecoKey = normalizeEcoKey(eco);
+    const base = baseline.get(ecoKey);
+    const fresca = frescos.get(ecoKey);
+    if (!fresca) return;
+
+    const cambioRelevo = !mismoValor(row, base, 'RELEVO_TARJETON') ||
+                         !mismoValor(row, base, 'RELEVO_CONDUCTOR') ||
+                         !mismoValor(row, base, 'RELEVO_HORA');
+    const tieneRelevoNuevo = Boolean(
+      String(row.RELEVO_TARJETON || '').trim() ||
+      String(row.RELEVO_CONDUCTOR || '').trim() ||
+      String(row.RELEVO_HORA || '').trim()
+    );
+    if (!cambioRelevo || !tieneRelevoNuevo) return;
+
+    const estatusBase = normalizarEstatusFila(base?.ESTATUS);
+    const estatusFresco = normalizarEstatusFila(fresca.ESTATUS);
+    const estatusMio = normalizarEstatusFila(row.ESTATUS);
+    const esNoOperativaEnServidor = ESTATUS_NO_OPERATIVOS.has(estatusFresco);
+
+    if (!esNoOperativaEnServidor) return;
+
+    const cambioEnServidorANoOperativa = estatusFresco !== estatusBase;
+    const bloqueadoParaEsteUsuario = isRelevos || cambioEnServidorANoOperativa || estatusMio !== 'operacion';
+    if (!bloqueadoParaEsteUsuario) return;
+
+    // Buscar si esta unidad fue reemplazada por otra unidad activa en operación
+    let reemplazo = null;
+    for (const item of frescos.values()) {
+      const rawDesde = String(item.CAMBIO_DESDE || item.cambio_desde || '').trim();
+      if (rawDesde && normalizeEcoKey(rawDesde) === ecoKey && normalizarEstatusFila(item.ESTATUS) === 'operacion') {
+        reemplazo = item;
+        break;
+      }
+    }
+
+    invalidEcoKeys.add(ecoKey);
+    invalidas.push({
+      eco,
+      estatus: estatusFresco,
+      reemplazoEco: reemplazo ? String(reemplazo.ECONOMICO) : null,
+      reemplazoRuta: reemplazo ? String(reemplazo.RUTA || '') : '',
+      reemplazoCorrida: reemplazo ? String(reemplazo.CORRIDAS || '') : '',
+    });
+  });
+
+  return { invalidas, invalidEcoKeys };
+};
+
+// Reconstruye la tabla con los datos frescos del servidor, descartando únicamente los cambios
+// en unidades inválidas y conservando los demás relevos/cambios válidos ya capturados por el usuario.
+const sincronizarPreviewConServidor = ({ datosFrescosRaw, previewData, baseline, frescos, invalidEcoKeys }) => {
+  const previewMap = new Map(previewData.map((r) => [normalizeEcoKey(r.ECONOMICO), r]));
+
+  const datosActualizados = datosFrescosRaw.map((item) => {
+    const fresca = normalizarFilaServidor(item);
+    const ecoKey = normalizeEcoKey(fresca.ECONOMICO);
+    if (invalidEcoKeys.has(ecoKey)) {
+      return fresca;
+    }
+    const userRow = previewMap.get(ecoKey);
+    const oldBase = baseline.get(ecoKey);
+    if (userRow && oldBase && JSON.stringify(oldBase) !== JSON.stringify(userRow)) {
+      const { merged } = fusionarFila(userRow, oldBase, fresca);
+      return merged;
+    }
+    return fresca;
+  });
+
+  const quedanCambiosValidos = datosActualizados.some((r) => {
+    const ecoKey = normalizeEcoKey(r.ECONOMICO);
+    const freshRow = frescos.get(ecoKey);
+    return !freshRow || JSON.stringify(freshRow) !== JSON.stringify(r);
+  });
+
+  return { datosActualizados, quedanCambiosValidos };
+};
 
 // /despacho/hoy devuelve en TARJETON/NOMBRE_CONDUCTOR al conductor "efectivo" (el de relevo si ya pasó su
 // hora). Para editar y guardar se debe usar siempre al titular real; de lo contrario, al guardar el relevo
@@ -260,8 +357,6 @@ export default function CargaExcel({ isPasteles = false }) {
   // Snapshot de lo que está en el servidor al cargar (por ECONOMICO). Permite guardar solo las unidades
   // realmente modificadas y detectar si alguien más las cambió mientras se editaba.
   const baselineRef = useRef(new Map());
-
-  const normalizeEcoKey = (eco) => String(eco ?? '').trim().replace(/^0+/, '') || '0';
 
   useEffect(() => {
     if (serverData && !hasChanges) {
@@ -499,14 +594,49 @@ export default function CargaExcel({ isPasteles = false }) {
         newDriverConductor.estado_servicio = 'en_servicio';
       }
 
-      updatedData[index]['RELEVO_TARJETON'] = valStr;
-      updatedData[index]['RELEVO_CONDUCTOR'] = newDriverName;
       if (valStr) {
-        const st = String(updatedData[index]['ESTATUS'] || '').toLowerCase();
-        if (st === 'reserva' || st === 'mantenimiento' || st === 'percance' || st.includes('no_programada') || st.includes('no programada')) {
-          updatedData[index]['ESTATUS'] = 'operacion';
+        const st = normalizarEstatusFila(updatedData[index]['ESTATUS']);
+        if (st === 'mantenimiento' || st === 'percance') {
+          Swal.fire({
+            icon: 'warning',
+            title: 'Unidad no operativa',
+            text: `La unidad Eco #${updatedData[index]['ECONOMICO']} se encuentra en ${st.toUpperCase()} y no puede recibir relevo.`,
+            confirmButtonColor: '#c5a059'
+          });
+          return;
+        }
+        if (st === 'reserva') {
+          Swal.fire({
+            icon: 'warning',
+            title: 'Unidad en Reserva',
+            text: `La unidad Eco #${updatedData[index]['ECONOMICO']} está en RESERVA (sin ruta asignada). Solo las unidades en operación pueden tener relevo.`,
+            confirmButtonColor: '#c5a059'
+          });
+          return;
         }
       }
+
+      updatedData[index]['RELEVO_TARJETON'] = valStr;
+      updatedData[index]['RELEVO_CONDUCTOR'] = newDriverName;
+      setPreviewData(updatedData);
+      setHasChanges(true);
+      return;
+    }
+
+    if (field === 'RELEVO_HORA') {
+      if (valStr) {
+        const st = normalizarEstatusFila(updatedData[index]['ESTATUS']);
+        if (ESTATUS_NO_OPERATIVOS.has(st)) {
+          Swal.fire({
+            icon: 'warning',
+            title: 'Unidad no operativa',
+            text: `La unidad Eco #${updatedData[index]['ECONOMICO']} se encuentra en ${st.toUpperCase()} y no puede recibir horario de relevo.`,
+            confirmButtonColor: '#c5a059'
+          });
+          return;
+        }
+      }
+      updatedData[index]['RELEVO_HORA'] = value;
       setPreviewData(updatedData);
       setHasChanges(true);
       return;
@@ -955,9 +1085,10 @@ export default function CargaExcel({ isPasteles = false }) {
     }
 
     let frescos;
+    let datosFrescosRaw;
     try {
-      const datosFrescos = await fetchDatos({ queryKey: ['despacho-datos', tabActiva] });
-      frescos = new Map(datosFrescos.map((item) => {
+      datosFrescosRaw = await fetchDatos({ queryKey: ['despacho-datos', tabActiva] });
+      frescos = new Map(datosFrescosRaw.map((item) => {
         const r = normalizarFilaServidor(item);
         return [normalizeEcoKey(r.ECONOMICO), r];
       }));
@@ -966,6 +1097,51 @@ export default function CargaExcel({ isPasteles = false }) {
       if (reintentar) {
         return await handleSaveChangesDirectly();
       }
+      return false;
+    }
+
+    // Candado preventivo: detectar si alguna unidad a la que se le asignó relevo fue desincorporada
+    // (enviada a mantenimiento, percance o reserva) o reemplazada por Mesa de Control mientras el usuario editaba.
+    const { invalidas: unidadesRelevoInvalidas, invalidEcoKeys } = detectarRelevosEnUnidadesNoOperativas({
+      modificadas,
+      baseline,
+      frescos,
+      isRelevos,
+    });
+
+    if (unidadesRelevoInvalidas.length > 0) {
+      const listaDetalles = unidadesRelevoInvalidas.map((u) => {
+        const txtReemplazo = u.reemplazoEco
+          ? ` (fue reemplazada por la unidad <b>Eco #${u.reemplazoEco}</b> en Ruta ${u.reemplazoRuta || 'S/R'} Corrida ${u.reemplazoCorrida || 'S/C'})`
+          : '';
+        return `<li><b>Eco #${u.eco}</b> se encuentra en <b>${u.estatus.toUpperCase()}</b>${txtReemplazo}</li>`;
+      }).join('');
+
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Movimiento detectado en Mesa de Control',
+        html: `<div style="text-align: left; font-size: 0.9rem; line-height: 1.5;">
+          <p>Mientras tenías la pantalla abierta, se detectaron movimientos en las siguientes unidades:</p>
+          <ul style="margin: 0.6rem 0 0.8rem 1.2rem;">${listaDetalles}</ul>
+          <p style="color: #64748b;">No se puede asignar relevo a unidades fuera de operación. Al actualizar, la tabla se sincronizará con Mesa de Control <b>conservando los demás relevos válidos que ya capturaste</b>.</p>
+        </div>`,
+        allowOutsideClick: false,
+        confirmButtonColor: '#c5a059',
+        confirmButtonText: 'Entendido, actualizar tabla'
+      });
+
+      const { datosActualizados, quedanCambiosValidos } = sincronizarPreviewConServidor({
+        datosFrescosRaw,
+        previewData,
+        baseline,
+        frescos,
+        invalidEcoKeys,
+      });
+
+      baselineRef.current = frescos;
+      setPreviewData(datosActualizados);
+      setHasChanges(quedanCambiosValidos);
+      queryClient.setQueryData(['despacho-datos', tabActiva], datosFrescosRaw);
       return false;
     }
 
