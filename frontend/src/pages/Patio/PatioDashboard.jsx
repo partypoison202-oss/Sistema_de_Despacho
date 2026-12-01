@@ -8,7 +8,7 @@ import PantallaCargaAcotma from '../../components/PantallaCarga/PantallaCargaAco
 import './PatioDashboard.css';
 
 // --- Conversión segura a número en coordenadas porcentuales ----------------
-const toNum = (v) => (typeof v === 'number' ? v : parseFloat(v) || 0);
+const toNum = (v) => (typeof v === 'number' ? v : Number.parseFloat(v) || 0);
 
 // --- Interpolación lineal entre dos puntos {top, left} --------------------
 const lerpPoint = (p1, p2, t) => ({

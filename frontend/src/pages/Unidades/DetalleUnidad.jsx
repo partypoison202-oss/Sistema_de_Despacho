@@ -111,8 +111,8 @@ export default function DetalleUnidad() {
       const timeMatch = doneTime.toString().match(/\d{2}:\d{2}/);
       const timeStr = timeMatch ? timeMatch[0] : (doneTime.length >= 5 ? doneTime.substring(0, 5) : doneTime);
       const parts = timeStr.split(':');
-      const hDone = parseInt(parts[0]) || 0;
-      const mDone = parseInt(parts[1]) || 0;
+      const hDone = Number.parseInt(parts[0], 10) || 0;
+      const mDone = Number.parseInt(parts[1], 10) || 0;
       
       targetTime = new Date();
       targetTime.setHours(hDone, mDone, 0, 0);

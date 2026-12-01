@@ -8,7 +8,7 @@ const FLEET_COLORS = {
   orion: '#14532d',
 };
 
-const toNum = (v) => (typeof v === 'number' ? v : parseFloat(v) || 0);
+const toNum = (v) => (typeof v === 'number' ? v : Number.parseFloat(v) || 0);
 
 const UnitPin = ({ unit, coords, angle, details, isHovered, onMouseEnter, onMouseLeave }) => {
   if (!coords) return null;

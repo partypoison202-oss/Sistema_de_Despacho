@@ -4,7 +4,7 @@
 // Las unidades circulan exclusivamente por los pasillos entre islas y calzadas perimetrales,
 // convergiendo en la calzada asfaltada hacia la salida a Carretera Téllez sin pasar encima de otros autobuses.
 
-const toNum = (v) => (typeof v === 'string' ? parseFloat(v) : v);
+const toNum = (v) => (typeof v === 'string' ? Number.parseFloat(v) : v);
 
 // ---------------------------------------------------------------------------
 // Trazados calibrados oficiales (salida recta hacia Carretera Téllez)
@@ -597,8 +597,8 @@ export const getCorridorKeyForSlot = (slot) => {
   const slotId = slot.slotId || '';
 
   if (slotId.startsWith('con_')) {
-    const idx = parseInt(slotId.replace('con_', ''), 10);
-    if (isNaN(idx)) return 'isla2B_sur';
+    const idx = Number.parseInt(slotId.replace('con_', ''), 10);
+    if (Number.isNaN(idx)) return 'isla2B_sur';
     if (idx <= 18) return 'isla1A_norte';
     if (idx <= 37) return 'isla1B_pasillo';
     if (idx <= 62) return 'isla2A_norte';

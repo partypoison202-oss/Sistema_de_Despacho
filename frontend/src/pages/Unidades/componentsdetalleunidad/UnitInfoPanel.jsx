@@ -21,7 +21,7 @@ const LiveClockSalida = ({ horaCongelada }) => {
 
   if (horaCongelada) {
     const partes = horaCongelada.split(':');
-    const h24 = parseInt(partes[0] || '0', 10);
+    const h24 = Number.parseInt(partes[0] || '0', 10);
     ampm = h24 >= 12 ? 'P.M.' : 'A.M.';
     horas12 = String(h24 % 12 || 12).padStart(2, '0');
     minutos = String(partes[1] || '00').padStart(2, '0');
@@ -196,7 +196,7 @@ export default function UnitInfoPanel({
       document.body.style.width = '';
       document.body.style.overflow = '';
       if (scrollY) {
-        window.scrollTo(0, parseInt(scrollY || '0'));
+        window.scrollTo(0, Number.parseInt(scrollY || '0', 10));
         document.body.removeAttribute('data-scroll-y');
       }
     }
@@ -448,7 +448,7 @@ export default function UnitInfoPanel({
   const getConductorDisplay = () => {
     const val = datosOperativos.conductor;
     if (!val || val === 'Sin conductor') return 'No asignado';
-    const isNum = !isNaN(val) && String(val).trim() !== '';
+    const isNum = !Number.isNaN(Number(val)) && String(val).trim() !== '';
     if (isNum && Array.isArray(conductoresDisponibles)) {
       const found = conductoresDisponibles.find(c => String(c.id) === String(val) || String(c.tarjeton) === String(val));
       if (found) return found.nombre;
