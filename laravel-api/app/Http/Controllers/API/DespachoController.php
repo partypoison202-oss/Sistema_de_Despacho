@@ -1219,6 +1219,9 @@ class DespachoController extends Controller
         }
 
         $targetCols = array_flip(Schema::getColumnListing('informacion_operativa'));
+        $fechaHoyMx = Carbon::now('America/Mexico_City')->toDateString();
+        $histColsAct = Schema::hasTable('historial_operativo') ? array_flip(Schema::getColumnListing('historial_operativo')) : [];
+        $hasHistRelevoCols = isset($histColsAct['relevo_tarjeton']);
 
         foreach ($unidadesReq as $fila) {
             $ecoVal = trim((string) ($fila['ECONOMICO'] ?? ''));
@@ -1458,6 +1461,23 @@ class DespachoController extends Controller
                                     'relevo_conductor' => $relevoConductorLimpio,
                                     'relevo_hora' => $relevoHoraVal,
                                 ]);
+                            if ($hasHistRelevoCols) {
+                                try {
+                                    $updHistRedir = array_intersect_key([
+                                        'relevo_tarjeton' => $relevoTarjetonVal,
+                                        'relevo_conductor' => $relevoConductorLimpio,
+                                        'relevo_hora' => $relevoHoraVal,
+                                        'updated_at' => now(),
+                                    ], $histColsAct);
+                                    DB::table('historial_operativo')
+                                        ->where('unidad_id', $reemplazoActivo->unidad_id)
+                                        ->where('fecha_historial', $fechaHoyMx)
+                                        ->where('momento', 'INICIO')
+                                        ->update($updHistRedir);
+                                } catch (\Throwable $th) {
+                                    \Log::warning('Error sincronizando relevo redirigido en historial_operativo: '.$th->getMessage());
+                                }
+                            }
                             try {
                                 BitacoraHelper::registrarCambio(
                                     $reemplazoActivo->unidad_id,
@@ -1637,6 +1657,30 @@ class DespachoController extends Controller
                         ->where('id', $registroId)
                         ->update($updateFiltered);
                     $actualizados++;
+
+                    // Sincronizar relevo de inmediato en historial_operativo de hoy (snapshot INICIO)
+                    // para que el Itinerario y el Resumen de Asistencias nunca pierdan relevos capturados
+                    // después de las 04:00 AM aunque la unidad no se encierre antes de medianoche.
+                    if ($hasHistRelevoCols && strtolower((string) ($data['estatus'] ?? '')) === 'operacion') {
+                        try {
+                            $relTarjHist = trim((string) ($data['relevo_tarjeton'] ?? ''));
+                            $relCondHist = trim((string) ($data['relevo_conductor'] ?? ''));
+                            $relHoraHist = trim((string) ($data['relevo_hora'] ?? ''));
+                            $updHistRel = array_intersect_key([
+                                'relevo_tarjeton' => $relTarjHist !== '' ? $relTarjHist : null,
+                                'relevo_conductor' => $relCondHist !== '' ? $relCondHist : null,
+                                'relevo_hora' => $relHoraHist !== '' ? $relHoraHist : null,
+                                'updated_at' => now(),
+                            ], $histColsAct);
+                            DB::table('historial_operativo')
+                                ->where('unidad_id', $unidad->id)
+                                ->where('fecha_historial', $fechaHoyMx)
+                                ->where('momento', 'INICIO')
+                                ->update($updHistRel);
+                        } catch (\Throwable $th) {
+                            \Log::warning("Error sincronizando relevo en historial_operativo para ECO {$numeroEcoClean}: ".$th->getMessage());
+                        }
+                    }
                 } catch (\Throwable $e) {
                     \Log::error("Fallo individual de actualización en ID {$registroId}: ".$e->getMessage());
                     $errores[] = "Error al actualizar ECO {$numeroEcoClean}: ".$e->getMessage();
@@ -2677,6 +2721,94 @@ class DespachoController extends Controller
             }
 
             if ($sourceTable) {
+                // Respaldar en historial_operativo ($fechaAyer) todos los relevos y conductores vigentes
+                // antes de vaciar informacion_operativa para el nuevo día (evita perder asistencias de
+                // turnos vespertinos/nocturnos o unidades sin encierro registrado antes de medianoche).
+                // Se envuelve en DB::transaction (SAVEPOINT en PostgreSQL) para que un fallo aislado nunca
+                // aborte la transacción principal del cambio de día (evita SQLSTATE[25P02]).
+                try {
+                    DB::transaction(function () use ($fechaAyer) {
+                        if (!Schema::hasTable('historial_operativo')) {
+                            return;
+                        }
+                        $histColsRespaldo = array_flip(Schema::getColumnListing('historial_operativo'));
+                        $hasRelHistRespaldo = isset($histColsRespaldo['relevo_tarjeton']);
+                        $registrosSalientes = DB::table('informacion_operativa')->get();
+                        $respaldosCierre = [];
+
+                        foreach ($registrosSalientes as $regSaliente) {
+                            $tTit = trim((string) ($regSaliente->numero_tarjeton ?? ''));
+                            $nTit = trim((string) ($regSaliente->nombre_conductor ?? ''));
+                            $tRel = trim((string) ($regSaliente->relevo_tarjeton ?? ''));
+                            $nRel = trim((string) ($regSaliente->relevo_conductor ?? ''));
+                            $hRel = trim((string) ($regSaliente->relevo_hora ?? ''));
+
+                            if ($tTit === '' && $nTit === '' && $tRel === '' && $nRel === '') {
+                                continue;
+                            }
+
+                            $histAyer = DB::table('historial_operativo')
+                                ->where('unidad_id', $regSaliente->unidad_id)
+                                ->where('fecha_historial', $fechaAyer)
+                                ->orderByDesc('id')
+                                ->first();
+
+                            if ($histAyer) {
+                                $updAyer = [];
+                                if ($hasRelHistRespaldo && ($tRel !== '' || $nRel !== '')) {
+                                    if ($tRel !== '') $updAyer['relevo_tarjeton'] = $tRel;
+                                    if ($nRel !== '') $updAyer['relevo_conductor'] = $nRel;
+                                    if ($hRel !== '' && isset($histColsRespaldo['relevo_hora'])) {
+                                        $updAyer['relevo_hora'] = $hRel;
+                                    }
+                                }
+                                if (empty($histAyer->numero_tarjeton) && $tTit !== '') {
+                                    $updAyer['numero_tarjeton'] = $tTit;
+                                }
+                                if (empty($histAyer->nombre_conductor) && $nTit !== '') {
+                                    $updAyer['nombre_conductor'] = $nTit;
+                                }
+                                if (!empty($updAyer)) {
+                                    $updAyer['updated_at'] = now();
+                                    DB::table('historial_operativo')
+                                        ->where('id', $histAyer->id)
+                                        ->update(array_intersect_key($updAyer, $histColsRespaldo));
+                                }
+                            } else {
+                                $itemCierre = [
+                                    'fecha_historial' => $fechaAyer,
+                                    'momento' => 'CIERRE',
+                                    'unidad_id' => $regSaliente->unidad_id,
+                                    'ruta' => $regSaliente->ruta ?? null,
+                                    'numero_tarjeton' => $tTit !== '' ? $tTit : null,
+                                    'nombre_conductor' => $nTit !== '' ? $nTit : null,
+                                    'tipo' => $regSaliente->tipo ?? null,
+                                    'estatus' => $regSaliente->estatus ?? 'operacion',
+                                    'corridas' => $regSaliente->corridas ?? null,
+                                    'hora_salida_patio' => $regSaliente->hora_salida_patio ?? null,
+                                    'fecha_registro' => $fechaAyer,
+                                    'created_at' => now(),
+                                    'updated_at' => now(),
+                                ];
+                                if ($hasRelHistRespaldo) {
+                                    $itemCierre['relevo_tarjeton'] = $tRel !== '' ? $tRel : null;
+                                    $itemCierre['relevo_conductor'] = $nRel !== '' ? $nRel : null;
+                                    $itemCierre['relevo_hora'] = $hRel !== '' ? $hRel : null;
+                                }
+                                $respaldosCierre[] = array_intersect_key($itemCierre, $histColsRespaldo);
+                            }
+                        }
+
+                        if (!empty($respaldosCierre)) {
+                            foreach (array_chunk($respaldosCierre, 50) as $chunk) {
+                                DB::table('historial_operativo')->insert($chunk);
+                            }
+                        }
+                    });
+                } catch (\Throwable $eRespaldo) {
+                    \Log::warning('Error respaldando relevos del día anterior en cambio de día: '.$eRespaldo->getMessage());
+                }
+
                 $nuevosRegistros = DB::table($sourceTable)->get();
                 DB::table('informacion_operativa')->delete();
 
@@ -5522,6 +5654,12 @@ class DespachoController extends Controller
                 }
 
                 // 3. Registrar snapshot en historial_operativo
+                // Si el encierro ocurre de madrugada (00:00-05:59) para una unidad que salió el turno anterior (>= 06:00),
+                // la asistencia/cierre pertenece a la jornada del día anterior ($fechaAyer), no al día siguiente.
+                $fechaHistorialEncierro = ($horaActual < '06:00' && $horaSalidaReal >= '06:00')
+                    ? $now->copy()->subDay()->toDateString()
+                    : $fechaHoy;
+
                 $insertAutoHistorial = [
                     'unidad_id' => $registroOperativo->unidad_id,
                     'ruta' => $registroOperativo->ruta,
@@ -5532,7 +5670,7 @@ class DespachoController extends Controller
                     'estatus' => 'reserva',
                     'motivo_estatus' => $motivoFinal,
                     'momento' => 'ENCIERRO',
-                    'fecha_historial' => $fechaHoy,
+                    'fecha_historial' => $fechaHistorialEncierro,
                     'fecha_registro' => now(),
                     'created_at' => now(),
                     'updated_at' => now(),
@@ -6123,23 +6261,46 @@ class DespachoController extends Controller
                     ->update(['hora_real_salida_patio' => null]);
 
                 // Registrar en historial_operativo que la unidad original fue desincorporada/encerrada por reemplazo
-                $horaEncierroSaliente = date('H:i:s');
-                DB::table('historial_operativo')->insert([
+                $horaEncierroSaliente = Carbon::now('America/Mexico_City')->format('H:i:s');
+                $histColsReemp = array_flip(Schema::getColumnListing('historial_operativo'));
+                $insertEncierroSaliente = [
                     'unidad_id' => $unidad->id,
                     'ruta' => $registroOperativo->ruta,
                     'numero_tarjeton' => $registroOperativo->numero_tarjeton,
                     'nombre_conductor' => $registroOperativo->nombre_conductor,
+                    'relevo_tarjeton' => $registroOperativo->relevo_tarjeton ?? null,
+                    'relevo_conductor' => $registroOperativo->relevo_conductor ?? null,
+                    'relevo_hora' => $registroOperativo->relevo_hora ?? null,
                     'corridas' => $registroOperativo->corridas,
                     'tipo' => $registroOperativo->tipo,
                     'estatus' => $nuevoEstatus,
                     'motivo_estatus' => 'DESINCORPORADA / REEMPLAZADA POR ECO '.$ecoReemplazo.($motivoEstatus ? ' - '.$motivoEstatus : ''),
                     'momento' => 'ENCIERRO',
                     'hora_encierro' => $horaEncierroSaliente,
-                    'fecha_historial' => date('Y-m-d'),
+                    'fecha_historial' => $fechaHoyMexReemplazo,
                     'fecha_registro' => now(),
                     'created_at' => now(),
                     'updated_at' => now(),
-                ]);
+                ];
+                DB::table('historial_operativo')->insert(array_intersect_key($insertEncierroSaliente, $histColsReemp));
+
+                // Replicar también en historial_operativo (INICIO) de la unidad de reemplazo si heredó relevo
+                if (!empty($registroOperativo->relevo_tarjeton) && isset($histColsReemp['relevo_tarjeton'])) {
+                    try {
+                        DB::table('historial_operativo')
+                            ->where('unidad_id', $unidadReemplazo->id)
+                            ->where('fecha_historial', $fechaHoyMexReemplazo)
+                            ->where('momento', 'INICIO')
+                            ->update([
+                                'relevo_tarjeton' => $registroOperativo->relevo_tarjeton,
+                                'relevo_conductor' => $registroOperativo->relevo_conductor ?? null,
+                                'relevo_hora' => $registroOperativo->relevo_hora ?? null,
+                                'updated_at' => now(),
+                            ]);
+                    } catch (\Throwable $th) {
+                        \Log::warning('Error replicando relevo en historial de unidad de reemplazo: '.$th->getMessage());
+                    }
+                }
 
                 BitacoraHelper::registrarCambio(
                     $unidadReemplazo->id,
@@ -6157,23 +6318,28 @@ class DespachoController extends Controller
 
         $horaEncierro = null;
         if (! $cambioUnidadActivo && ($nuevoEstatus === 'reserva' || $nuevoEstatus === 'mantenimiento' || $nuevoEstatus === 'percance') && ! empty($registroOperativo->hora_real_salida_patio)) {
-            $horaEncierro = date('H:i:s');
-            DB::table('historial_operativo')->insert([
+            $horaEncierro = Carbon::now('America/Mexico_City')->format('H:i:s');
+            $histColsDesinc = array_flip(Schema::getColumnListing('historial_operativo'));
+            $insertDesinc = [
                 'unidad_id' => $unidad->id,
                 'ruta' => $registroOperativo->ruta,
                 'numero_tarjeton' => $registroOperativo->numero_tarjeton,
                 'nombre_conductor' => $registroOperativo->nombre_conductor,
+                'relevo_tarjeton' => $registroOperativo->relevo_tarjeton ?? null,
+                'relevo_conductor' => $registroOperativo->relevo_conductor ?? null,
+                'relevo_hora' => $registroOperativo->relevo_hora ?? null,
                 'corridas' => $registroOperativo->corridas,
                 'tipo' => $registroOperativo->tipo,
                 'estatus' => $nuevoEstatus,
                 'motivo_estatus' => $motivoEstatus,
                 'momento' => 'ENCIERRO',
                 'hora_encierro' => $horaEncierro,
-                'fecha_historial' => date('Y-m-d'),
+                'fecha_historial' => Carbon::now('America/Mexico_City')->toDateString(),
                 'fecha_registro' => now(),
                 'created_at' => now(),
                 'updated_at' => now(),
-            ]);
+            ];
+            DB::table('historial_operativo')->insert(array_intersect_key($insertDesinc, $histColsDesinc));
 
             // Limpiamos hora_real_salida_patio en informacion_operativa para que no figure despachada activa
             DB::table('informacion_operativa')
