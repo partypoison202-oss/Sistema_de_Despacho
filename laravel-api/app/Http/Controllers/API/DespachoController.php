@@ -1426,6 +1426,55 @@ class DespachoController extends Controller
                 $data['estatus'] = 'reserva';
             }
 
+            // Candado de seguridad para el módulo de RELEVOS:
+            // RELEVOS solo gestiona el relevo de conductor en unidades operativas.
+            // Bajo ninguna circunstancia debe revivir a 'operacion' una unidad que en BD está en mantenimiento, percance o reserva.
+            if ($origen === 'RELEVOS' && $prevInfo) {
+                $prevEstatusDb = strtolower(trim((string) ($prevInfo->estatus ?? 'reserva')));
+                if (in_array($prevEstatusDb, ['mantenimiento', 'percance', 'reserva'], true)) {
+                    $relevoConductorLimpio = $data['relevo_conductor'] ?? $relevoConductorNombre;
+                    $data['estatus'] = $prevEstatusDb;
+                    $data['relevo_tarjeton'] = '';
+                    $data['relevo_conductor'] = '';
+                    $data['relevo_hora'] = '';
+
+                    if (in_array($prevEstatusDb, ['mantenimiento', 'percance'], true) && !empty($relevoTarjetonVal)) {
+                        // Si la unidad fue reemplazada por otra unidad activa (ej. cambio 223 -> 202),
+                        // y el usuario asignó el relevo a la unidad saliente por tener la pantalla desactualizada,
+                        // reasignar automáticamente el relevo a la unidad de reemplazo que está en operación.
+                        $reemplazoActivo = DB::table('informacion_operativa')
+                            ->where(function ($q) use ($numeroEcoClean, $numeroEco) {
+                                $q->where('cambio_desde', $numeroEcoClean)
+                                  ->orWhere('cambio_desde', $numeroEco);
+                            })
+                            ->whereRaw("LOWER(estatus) = 'operacion'")
+                            ->first();
+
+                        if ($reemplazoActivo && empty($reemplazoActivo->relevo_tarjeton)) {
+                            DB::table('informacion_operativa')
+                                ->where('id', $reemplazoActivo->id)
+                                ->update([
+                                    'relevo_tarjeton' => $relevoTarjetonVal,
+                                    'relevo_conductor' => $relevoConductorLimpio,
+                                    'relevo_hora' => $relevoHoraVal,
+                                ]);
+                            try {
+                                BitacoraHelper::registrarCambio(
+                                    $reemplazoActivo->unidad_id,
+                                    'RELEVOS_T6',
+                                    "RELEVO REDIRIGIDO AUTOMÁTICAMENTE DESDE ECO {$numeroEcoClean} ({$prevEstatusDb}) -> {$relevoConductorLimpio} ({$relevoTarjetonVal} {$relevoHoraVal})",
+                                    'operacion',
+                                    'operacion'
+                                );
+                            } catch (\Throwable $th) {
+                                \Log::warning('Error registrando bitácora de relevo redirigido: '.$th->getMessage());
+                            }
+                            \Log::info("Relevo redirigido de unidad en taller ECO {$numeroEcoClean} a unidad de reemplazo activa ID {$reemplazoActivo->unidad_id}.");
+                        }
+                    }
+                }
+            }
+
             if (strtolower($data['estatus']) === 'reserva') {
                 $data['ruta'] = '';
                 $data['numero_tarjeton'] = '';
@@ -1623,7 +1672,10 @@ class DespachoController extends Controller
         try {
             if ($parcial) {
                 // El payload solo trae unidades modificadas: recalcular quién está en servicio con TODA la tabla,
-                // para no marcar como disponibles a los conductores de unidades que no se enviaron.
+                // para no marcar como disponibles a los conductores de unidades que no se enviaron
+                // ni dejar en servicio a conductores cuya asignación fue rechazada/limpiada.
+                $tarjetonesEnServicio = [];
+                $maniobristasEnServicio = [];
                 $registrosServicio = DB::table('informacion_operativa')
                     ->select('numero_tarjeton', 'relevo_tarjeton', 'tarjeton_maniobrista')
                     ->get();
@@ -3979,7 +4031,9 @@ class DespachoController extends Controller
                 'informacion_operativa.mantenimiento_tarjeton',
                 'informacion_operativa.mantenimiento_ruta',
                 'informacion_operativa.mantenimiento_corrida',
-                'informacion_operativa.mantenimiento_kilometraje'
+                'informacion_operativa.mantenimiento_kilometraje',
+                'informacion_operativa.cambio_desde',
+                'informacion_operativa.cambio_motivo'
             )
             ->orderBy(DB::raw('COALESCE(informacion_operativa.tipo, transportes.nombre)'))
             ->orderBy('unidades.numero_eco')
@@ -4109,6 +4163,10 @@ class DespachoController extends Controller
                 'turno_cumplido' => $isTurnoCumplido,
                 'ENCERRO_PROGRAMADO' => $isTurnoCumplido,
                 'encierro_programado' => $isTurnoCumplido,
+                'CAMBIO_DESDE' => $reg->cambio_desde,
+                'cambio_desde' => $reg->cambio_desde,
+                'CAMBIO_MOTIVO' => $reg->cambio_motivo,
+                'cambio_motivo' => $reg->cambio_motivo,
             ];
         });
 
@@ -4676,11 +4734,18 @@ class DespachoController extends Controller
             });
         }
 
-        $query->leftJoin('historial_operativo', function ($join) use ($fechaHoy) {
-            $join->on('unidades.id', '=', 'historial_operativo.unidad_id')
-                ->where('historial_operativo.fecha_historial', $fechaHoy)
-                ->where('historial_operativo.momento', 'INICIO');
-        });
+        $query->leftJoinSub(
+            DB::table('historial_operativo')
+                ->where('fecha_historial', $fechaHoy)
+                ->where('momento', 'INICIO')
+                ->selectRaw('DISTINCT ON (unidad_id) *')
+                ->orderBy('unidad_id')
+                ->orderByDesc('id'),
+            'historial_operativo',
+            'unidades.id',
+            '=',
+            'historial_operativo.unidad_id'
+        );
 
         $registros = $query
             ->select($columns)
@@ -6294,7 +6359,9 @@ class DespachoController extends Controller
                 'informacion_operativa.mantenimiento_tarjeton',
                 'informacion_operativa.mantenimiento_ruta',
                 'informacion_operativa.mantenimiento_corrida',
-                'informacion_operativa.mantenimiento_kilometraje'
+                'informacion_operativa.mantenimiento_kilometraje',
+                'informacion_operativa.cambio_desde',
+                'informacion_operativa.cambio_motivo'
             )
             ->orderByRaw('COALESCE(informacion_operativa.fecha_folio_mantenimiento, informacion_operativa.fecha_registro) DESC')
             ->orderBy('informacion_operativa.id', 'DESC')
