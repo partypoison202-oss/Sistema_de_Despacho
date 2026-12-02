@@ -468,119 +468,202 @@ const RUTA_ISLA5 = [
   { x: '20.00%', y: '11.00%' },
 ];
 
-// ---------------------------------------------------------------------------
-// Definición geométrica de pasillos de circulación y zonas de salida
-// Cada fila de cajones tiene asignado su pasillo despejado (sin unidades estacionadas),
-// evitando que los vehículos circulen encima de otros autobuses al salir de su lugar.
-// ---------------------------------------------------------------------------
-const SECTIONS_DEF = {
-  isla1A_norte: {
-    slotStart: { x: 73.60, y: 5.90 }, slotEnd: { x: 50.10, y: 18.80 },
-    aisleStart: { x: 72.80, y: 3.60 }, aisleEnd: { x: 48.50, y: 16.50 },
-    connector: [],
-    curveSlice: 3,
-    curveKey: 'RUTA_ISLA1_SECCION_A',
-  },
-  isla1B_pasillo: {
-    slotStart: { x: 75.30, y: 10.80 }, slotEnd: { x: 51.30, y: 24.40 },
-    aisleStart: { x: 76.00, y: 14.50 }, aisleEnd: { x: 49.40, y: 28.30 },
-    connector: [],
-    curveSlice: 3,
-    curveKey: 'RUTA_ISLA1_SECCION_B',
-  },
-  isla2A_norte: {
-    slotStart: { x: 77.20, y: 18.20 }, slotEnd: { x: 45.80, y: 35.80 },
-    aisleStart: { x: 76.00, y: 14.50 }, aisleEnd: { x: 47.50, y: 29.50 },
-    connector: [{ x: '45.80%', y: '32.50%' }],
-    curveSlice: 1,
-    curveKey: 'RUTA_ISLA2_SECCION_A',
-  },
-  isla2B_sur: {
-    slotStart: { x: 78.80, y: 23.60 }, slotEnd: { x: 47.40, y: 41.20 },
-    aisleStart: { x: 79.50, y: 27.20 }, aisleEnd: { x: 47.40, y: 41.20 },
-    connector: [],
-    curveSlice: 0,
-    curveKey: 'RUTA_ISLA2_SECCION_B',
-  },
-  isla3A_norte: {
-    slotStart: { x: 80.80, y: 30.80 }, slotEnd: { x: 50.90, y: 47.20 },
-    aisleStart: { x: 79.50, y: 27.20 }, aisleEnd: { x: 48.00, y: 44.00 },
-    connector: [],
-    curveSlice: 2,
-    curveKey: 'RUTA_ISLA3_SECCION_A',
-  },
-  isla3B_sur: {
-    slotStart: { x: 82.50, y: 36.30 }, slotEnd: { x: 52.20, y: 52.50 },
-    aisleStart: { x: 83.50, y: 40.00 }, aisleEnd: { x: 52.00, y: 53.50 },
-    connector: [],
-    curveSlice: 1,
-    curveKey: 'RUTA_ISLA3_SECCION_B',
-  },
-  lateral: {
-    slotStart: { x: 82.80, y: 12.10 }, slotEnd: { x: 89.60, y: 46.20 },
-    aisleStart: { x: 80.00, y: 12.00 }, aisleEnd: { x: 85.50, y: 40.00 },
-    connector: [],
-    curveSlice: 0,
-    curveKey: 'RUTA_ISLA4',
-  },
-};
-
-const buildAisleFullPoints = (sec) => {
-  const aisleDist = Math.hypot(sec.aisleEnd.x - sec.aisleStart.x, sec.aisleEnd.y - sec.aisleStart.y);
-  const steps = Math.max(2, Math.round(aisleDist / 1.5));
-  const pts = [];
-  for (let i = 0; i <= steps; i++) {
-    const u = i / steps;
-    pts.push({
-      x: `${(sec.aisleStart.x + u * (sec.aisleEnd.x - sec.aisleStart.x)).toFixed(2)}%`,
-      y: `${(sec.aisleStart.y + u * (sec.aisleEnd.y - sec.aisleStart.y)).toFixed(2)}%`,
-    });
-  }
-  return pts;
-};
-
 export const CORREDORES = {
-  // Isla 1 Fila A (con_0..con_18): Pasillo norte despejado + Curva RUTA_ISLA1_SECCION_A
+  // Isla 1 Fila A (con_0..con_18): Pasillo norte denso colineal + Curva RUTA_ISLA1_SECCION_A
   isla1A_norte: [
-    ...buildAisleFullPoints(SECTIONS_DEF.isla1A_norte),
-    ...RUTA_ISLA1_SECCION_A.slice(SECTIONS_DEF.isla1A_norte.curveSlice),
+    { x: '73.60%', y: '5.90%' },
+    { x: '72.36%', y: '6.58%' },
+    { x: '71.13%', y: '7.26%' },
+    { x: '69.89%', y: '7.94%' },
+    { x: '68.65%', y: '8.62%' },
+    { x: '67.42%', y: '9.29%' },
+    { x: '66.18%', y: '9.97%' },
+    { x: '64.94%', y: '10.65%' },
+    { x: '63.71%', y: '11.33%' },
+    { x: '62.47%', y: '12.01%' },
+    { x: '61.23%', y: '12.69%' },
+    { x: '59.99%', y: '13.37%' },
+    { x: '58.76%', y: '14.05%' },
+    { x: '57.52%', y: '14.73%' },
+    { x: '56.28%', y: '15.41%' },
+    { x: '55.05%', y: '16.08%' },
+    { x: '53.81%', y: '16.76%' },
+    { x: '52.57%', y: '17.44%' },
+    { x: '51.34%', y: '18.12%' },
+    { x: '50.10%', y: '18.80%' },
+    ...RUTA_ISLA1_SECCION_A,
   ],
 
   // Isla 1 Fila B (con_19..con_37): Pasillo intermedio Isla 1-2 + Curva RUTA_ISLA1_SECCION_B
   isla1B_pasillo: [
-    ...buildAisleFullPoints(SECTIONS_DEF.isla1B_pasillo),
-    ...RUTA_ISLA1_SECCION_B.slice(SECTIONS_DEF.isla1B_pasillo.curveSlice),
+    { x: '75.30%', y: '10.80%' },
+    { x: '74.04%', y: '11.52%' },
+    { x: '72.77%', y: '12.23%' },
+    { x: '71.51%', y: '12.95%' },
+    { x: '70.25%', y: '13.66%' },
+    { x: '68.98%', y: '14.38%' },
+    { x: '67.72%', y: '15.09%' },
+    { x: '66.46%', y: '15.81%' },
+    { x: '65.19%', y: '16.53%' },
+    { x: '63.93%', y: '17.24%' },
+    { x: '62.67%', y: '17.96%' },
+    { x: '61.41%', y: '18.67%' },
+    { x: '60.14%', y: '19.39%' },
+    { x: '58.88%', y: '20.11%' },
+    { x: '57.62%', y: '20.82%' },
+    { x: '56.35%', y: '21.54%' },
+    { x: '55.09%', y: '22.25%' },
+    { x: '53.83%', y: '22.97%' },
+    { x: '52.56%', y: '23.68%' },
+    { x: '51.30%', y: '24.40%' },
+    ...RUTA_ISLA1_SECCION_B,
   ],
 
-  // Isla 2 Fila A (con_38..con_62): Pasillo intermedio Isla 1-2 + Conector + Curva RUTA_ISLA2_SECCION_A
+  // Isla 2 Fila A (con_38..con_62): Pasillo norte Isla 2 + Curva RUTA_ISLA2_SECCION_A
   isla2A_norte: [
-    ...buildAisleFullPoints(SECTIONS_DEF.isla2A_norte),
-    ...(SECTIONS_DEF.isla2A_norte.connector || []),
-    ...RUTA_ISLA2_SECCION_A.slice(SECTIONS_DEF.isla2A_norte.curveSlice),
+    { x: '77.20%', y: '18.20%' },
+    { x: '75.89%', y: '18.93%' },
+    { x: '74.58%', y: '19.67%' },
+    { x: '73.28%', y: '20.40%' },
+    { x: '71.97%', y: '21.13%' },
+    { x: '70.66%', y: '21.87%' },
+    { x: '69.35%', y: '22.60%' },
+    { x: '68.04%', y: '23.33%' },
+    { x: '66.73%', y: '24.07%' },
+    { x: '65.42%', y: '24.80%' },
+    { x: '64.12%', y: '25.53%' },
+    { x: '62.81%', y: '26.27%' },
+    { x: '61.50%', y: '27.00%' },
+    { x: '60.19%', y: '27.73%' },
+    { x: '58.88%', y: '28.47%' },
+    { x: '57.58%', y: '29.20%' },
+    { x: '56.27%', y: '29.93%' },
+    { x: '54.96%', y: '30.67%' },
+    { x: '53.65%', y: '31.40%' },
+    { x: '52.34%', y: '32.13%' },
+    { x: '51.03%', y: '32.87%' },
+    { x: '49.72%', y: '33.60%' },
+    { x: '48.42%', y: '34.33%' },
+    { x: '47.11%', y: '35.07%' },
+    { x: '45.80%', y: '35.80%' },
+    ...RUTA_ISLA2_SECCION_A,
   ],
 
   // Isla 2 Fila B (con_63..con_87): Pasillo intermedio Isla 2-3 + Curva RUTA_ISLA2_SECCION_B
   isla2B_sur: [
-    ...buildAisleFullPoints(SECTIONS_DEF.isla2B_sur),
-    ...RUTA_ISLA2_SECCION_B.slice(SECTIONS_DEF.isla2B_sur.curveSlice),
+    { x: '78.80%', y: '23.60%' },
+    { x: '77.49%', y: '24.33%' },
+    { x: '76.18%', y: '25.07%' },
+    { x: '74.88%', y: '25.80%' },
+    { x: '73.57%', y: '26.53%' },
+    { x: '72.26%', y: '27.27%' },
+    { x: '70.95%', y: '28.00%' },
+    { x: '69.64%', y: '28.73%' },
+    { x: '68.33%', y: '29.47%' },
+    { x: '67.03%', y: '30.20%' },
+    { x: '65.72%', y: '30.93%' },
+    { x: '64.41%', y: '31.67%' },
+    { x: '63.10%', y: '32.40%' },
+    { x: '61.79%', y: '33.13%' },
+    { x: '60.48%', y: '33.87%' },
+    { x: '59.17%', y: '34.60%' },
+    { x: '57.87%', y: '35.33%' },
+    { x: '56.56%', y: '36.07%' },
+    { x: '55.25%', y: '36.80%' },
+    { x: '53.94%', y: '37.53%' },
+    { x: '52.63%', y: '38.27%' },
+    { x: '51.33%', y: '39.00%' },
+    { x: '50.02%', y: '39.73%' },
+    { x: '48.71%', y: '40.47%' },
+    { x: '47.40%', y: '41.20%' },
+    ...RUTA_ISLA2_SECCION_B,
   ],
 
-  // Isla 3 Fila A (con_88..con_111): Pasillo intermedio Isla 2-3 + Curva RUTA_ISLA3_SECCION_A
+  // Isla 3 Fila A (con_88..con_111): Pasillo norte Isla 3 + Curva RUTA_ISLA3_SECCION_A
   isla3A_norte: [
-    ...buildAisleFullPoints(SECTIONS_DEF.isla3A_norte),
-    ...RUTA_ISLA3_SECCION_A.slice(SECTIONS_DEF.isla3A_norte.curveSlice),
+    { x: '80.80%', y: '30.80%' },
+    { x: '79.55%', y: '31.48%' },
+    { x: '78.31%', y: '32.17%' },
+    { x: '77.06%', y: '32.85%' },
+    { x: '75.82%', y: '33.53%' },
+    { x: '74.57%', y: '34.22%' },
+    { x: '73.33%', y: '34.90%' },
+    { x: '72.08%', y: '35.58%' },
+    { x: '70.83%', y: '36.27%' },
+    { x: '69.59%', y: '36.95%' },
+    { x: '68.34%', y: '37.63%' },
+    { x: '67.10%', y: '38.32%' },
+    { x: '65.85%', y: '39.00%' },
+    { x: '64.60%', y: '39.68%' },
+    { x: '63.36%', y: '40.37%' },
+    { x: '62.11%', y: '41.05%' },
+    { x: '60.87%', y: '41.73%' },
+    { x: '59.62%', y: '42.42%' },
+    { x: '58.38%', y: '43.10%' },
+    { x: '57.13%', y: '43.78%' },
+    { x: '55.88%', y: '44.47%' },
+    { x: '54.64%', y: '45.15%' },
+    { x: '53.39%', y: '45.83%' },
+    { x: '52.15%', y: '46.52%' },
+    { x: '50.90%', y: '47.20%' },
+    ...RUTA_ISLA3_SECCION_A,
   ],
 
-  // Isla 3 Fila B (con_112..con_135): Pasillo perimetral sur + Curva RUTA_ISLA3_SECCION_B
+  // Isla 3 Fila B (con_112..con_135): Pasillo perimetral sur Isla 3 + Curva RUTA_ISLA3_SECCION_B
   isla3B_sur: [
-    ...buildAisleFullPoints(SECTIONS_DEF.isla3B_sur),
-    ...RUTA_ISLA3_SECCION_B.slice(SECTIONS_DEF.isla3B_sur.curveSlice),
+    { x: '82.50%', y: '36.30%' },
+    { x: '81.24%', y: '36.97%' },
+    { x: '79.97%', y: '37.65%' },
+    { x: '78.71%', y: '38.32%' },
+    { x: '77.45%', y: '39.00%' },
+    { x: '76.19%', y: '39.67%' },
+    { x: '74.92%', y: '40.35%' },
+    { x: '73.66%', y: '41.02%' },
+    { x: '72.40%', y: '41.70%' },
+    { x: '71.14%', y: '42.38%' },
+    { x: '69.88%', y: '43.05%' },
+    { x: '68.61%', y: '43.72%' },
+    { x: '67.35%', y: '44.40%' },
+    { x: '66.09%', y: '45.07%' },
+    { x: '64.83%', y: '45.75%' },
+    { x: '63.56%', y: '46.42%' },
+    { x: '62.30%', y: '47.10%' },
+    { x: '61.04%', y: '47.77%' },
+    { x: '59.78%', y: '48.45%' },
+    { x: '58.51%', y: '49.12%' },
+    { x: '57.25%', y: '49.80%' },
+    { x: '55.99%', y: '50.48%' },
+    { x: '54.73%', y: '51.15%' },
+    { x: '53.46%', y: '51.83%' },
+    { x: '52.20%', y: '52.50%' },
+    ...RUTA_ISLA3_SECCION_B,
   ],
 
-  // Lateral derecho (sin_0..sin_17): Pasillo este despejado + Curva RUTA_ISLA4
+  // Lateral derecho (sin_0..sin_17): Baja por el lateral este y conecta con RUTA_ISLA4
   lateral: [
-    ...buildAisleFullPoints(SECTIONS_DEF.lateral),
-    ...RUTA_ISLA4.slice(SECTIONS_DEF.lateral.curveSlice),
+    { x: '82.80%', y: '12.10%' },
+    { x: '82.95%', y: '13.43%' },
+    { x: '83.10%', y: '14.76%' },
+    { x: '83.26%', y: '16.09%' },
+    { x: '83.41%', y: '17.41%' },
+    { x: '83.56%', y: '18.74%' },
+    { x: '83.71%', y: '20.07%' },
+    { x: '83.87%', y: '21.40%' },
+    { x: '84.02%', y: '22.73%' },
+    { x: '84.17%', y: '24.06%' },
+    { x: '84.32%', y: '25.39%' },
+    { x: '84.48%', y: '26.71%' },
+    { x: '84.63%', y: '28.04%' },
+    { x: '84.78%', y: '29.37%' },
+    { x: '84.93%', y: '30.70%' },
+    { x: '85.09%', y: '32.03%' },
+    { x: '85.24%', y: '33.36%' },
+    { x: '85.39%', y: '34.69%' },
+    { x: '85.54%', y: '36.01%' },
+    { x: '85.70%', y: '37.34%' },
+    { x: '85.85%', y: '38.67%' },
+    { x: '86.00%', y: '40.00%' },
+    ...RUTA_ISLA4,
   ],
 
   // Mantenimiento (Taller zona verde): Sube por la calzada central vía RUTA_ISLA5
@@ -618,133 +701,67 @@ export const getCorridorKeyForSlot = (slot) => {
 
 // ---------------------------------------------------------------------------
 // Constructor dinámico de rutas ajustadas a la posición exacta de cada cajón
-// Maniobra limpia: sale del cajón directo a su pasillo de circulación libre,
-// recorre el pasillo sin invadir cajones vecinos y enlaza a la curva de salida.
+// Evita que la unidad retroceda por el pasillo o cruce sobre otros vehículos
 // ---------------------------------------------------------------------------
 export const buildRouteForUnit = (slot, direction = 'exit', unitEco = 'temp') => {
   const corridorKey = getCorridorKeyForSlot(slot);
-  const sec = SECTIONS_DEF[corridorKey];
+  const baseCorridor = CORREDORES[corridorKey] || CORREDORES.isla2B_sur;
+  const isLateral = corridorKey === 'lateral';
   const isManto = corridorKey === 'mantenimiento';
+
+  let filteredPoints = [...baseCorridor];
+
+  if (slot && !isManto) {
+    const slotX = toNum(slot.left);
+    const slotY = toNum(slot.top);
+
+    if (isLateral) {
+      // En la lateral, las unidades bajan hacia el sur (y creciente)
+      const afterSlot = baseCorridor.filter((p) => toNum(p.y) >= slotY - 1.0);
+      filteredPoints = afterSlot.length >= 4 ? afterSlot : baseCorridor.slice(-8);
+    } else {
+      // En las islas, las unidades avanzan hacia el oeste (x decreciente)
+      const afterSlot = baseCorridor.filter((p) => toNum(p.x) <= slotX + 1.5);
+      filteredPoints = afterSlot.length >= 3 ? afterSlot : baseCorridor.slice(-10);
+    }
+  }
+
+  // Garantizar siempre mínimo 2 puntos
+  if (filteredPoints.length < 2) {
+    filteredPoints = baseCorridor.slice(-2);
+  }
 
   const slotPt = slot ? { x: `${toNum(slot.left).toFixed(2)}%`, y: `${toNum(slot.top).toFixed(2)}%` } : null;
   const slotSuffix = slot && slot.slotId ? slot.slotId : 'slot';
   let routeId = '';
-  let finalPoints = [];
+  let finalPoints = filteredPoints;
 
-  const CURVES_REGISTRY = {
-    RUTA_ISLA1_SECCION_A,
-    RUTA_ISLA1_SECCION_B,
-    RUTA_ISLA2_SECCION_A,
-    RUTA_ISLA2_SECCION_B,
-    RUTA_ISLA3_SECCION_A,
-    RUTA_ISLA3_SECCION_B,
-    RUTA_ISLA4,
-    RUTA_ISLA5,
-  };
-
-  if (isManto || !sec) {
-    // Mantenimiento (o fallback general)
-    if (direction === 'exit') {
-      routeId = `exit_${unitEco}_${slotSuffix}`;
-      finalPoints = slotPt ? [slotPt, ...RUTA_ISLA5] : [...RUTA_ISLA5];
-    } else if (direction === 'enter') {
-      routeId = `enter_${unitEco}_${slotSuffix}`;
-      const rev = [...RUTA_ISLA5].reverse();
-      finalPoints = slotPt ? [...rev, slotPt] : rev;
-    } else {
-      routeId = `manto_${unitEco}_${slotSuffix}`;
-      finalPoints = slotPt ? [slotPt, ...RUTA_ISLA5] : [...RUTA_ISLA5];
-    }
-  } else {
-    // Calcular parámetro t [0, 1] a lo largo de la fila de cajones
-    let t = 0.5;
-    if (slot) {
-      const slotX = toNum(slot.left);
-      const slotY = toNum(slot.top);
-      const dx = sec.slotEnd.x - sec.slotStart.x;
-      const dy = sec.slotEnd.y - sec.slotStart.y;
-      const len2 = dx * dx + dy * dy;
-      if (len2 > 0) {
-        t = Math.min(Math.max(((slotX - sec.slotStart.x) * dx + (slotY - sec.slotStart.y) * dy) / len2, 0), 1);
-      }
-    }
-
-    // Punto en el pasillo de circulación directamente frente al cajón
-    const aislePt = {
-      x: `${(sec.aisleStart.x + t * (sec.aisleEnd.x - sec.aisleStart.x)).toFixed(2)}%`,
-      y: `${(sec.aisleStart.y + t * (sec.aisleEnd.y - sec.aisleStart.y)).toFixed(2)}%`,
-    };
-
-    // Puntos por el pasillo despejado desde aislePt hacia aisleEnd (oeste)
-    const aisleDist = Math.hypot(
-      (1 - t) * (sec.aisleEnd.x - sec.aisleStart.x),
-      (1 - t) * (sec.aisleEnd.y - sec.aisleStart.y)
-    );
-    const steps = Math.max(1, Math.round(aisleDist / 1.5));
-    const aisleWaypoints = [];
-    for (let i = 0; i <= steps; i++) {
-      const u = t + (i / steps) * (1 - t);
-      aisleWaypoints.push({
-        x: `${(sec.aisleStart.x + u * (sec.aisleEnd.x - sec.aisleStart.x)).toFixed(2)}%`,
-        y: `${(sec.aisleStart.y + u * (sec.aisleEnd.y - sec.aisleStart.y)).toFixed(2)}%`,
-      });
-    }
-
-    // Suavizado de despegue: punto intermedio entre cajón y pasillo si hay distancia
-    const pullOutSteps = [];
-    if (slotPt) {
-      const pullDist = Math.hypot(toNum(aislePt.x) - toNum(slotPt.x), toNum(aislePt.y) - toNum(slotPt.y));
-      if (pullDist > 2.0) {
-        pullOutSteps.push({
-          x: `${((toNum(slotPt.x) + toNum(aislePt.x)) / 2).toFixed(2)}%`,
-          y: `${((toNum(slotPt.y) + toNum(aislePt.y)) / 2).toFixed(2)}%`,
-        });
-      }
-    }
-
-    const curveBase = CURVES_REGISTRY[sec.curveKey] || RUTA_ISLA2_SECCION_B;
-    const curvePoints = curveBase.slice(sec.curveSlice);
-    const connector = sec.connector || [];
-
-    // Trazado completo de salida: Slot -> Despegue al pasillo -> Pasillo libre -> Curva -> Salida
-    const exitPath = [
-      ...(slotPt ? [slotPt] : []),
-      ...pullOutSteps,
-      ...aisleWaypoints,
-      ...connector,
-      ...curvePoints,
+  if (direction === 'exit') {
+    routeId = `exit_${unitEco}_${slotSuffix}`;
+    finalPoints = slotPt ? [slotPt, ...filteredPoints] : filteredPoints;
+  } else if (direction === 'enter') {
+    routeId = `enter_${unitEco}_${slotSuffix}`;
+    const reversed = [...filteredPoints].reverse();
+    finalPoints = slotPt ? [...reversed, slotPt] : reversed;
+  } else if (direction === 'to_mantenimiento') {
+    routeId = `toManto_${unitEco}_${slotSuffix}`;
+    // De reserva hacia mantenimiento
+    finalPoints = [
+      slotPt || filteredPoints[0],
+      { x: '36.40%', y: '32.96%' },
+      { x: '48.15%', y: '55.64%' },
+      { x: '51.66%', y: '60.38%' },
+      { x: '60.02%', y: '64.61%' },
     ];
-
-    if (direction === 'exit') {
-      routeId = `exit_${unitEco}_${slotSuffix}`;
-      finalPoints = exitPath;
-    } else if (direction === 'enter') {
-      routeId = `enter_${unitEco}_${slotSuffix}`;
-      finalPoints = [...exitPath].reverse();
-    } else if (direction === 'to_mantenimiento') {
-      routeId = `toManto_${unitEco}_${slotSuffix}`;
-      // De reserva hacia mantenimiento vía pasillo y calzada central
-      finalPoints = [
-        ...(slotPt ? [slotPt] : []),
-        ...pullOutSteps,
-        ...aisleWaypoints,
-        { x: '36.50%', y: '33.00%' },
-        { x: '48.15%', y: '55.64%' },
-        { x: '51.66%', y: '60.38%' },
-        { x: '60.02%', y: '64.61%' },
-      ];
-    } else if (direction === 'from_mantenimiento') {
-      routeId = `fromManto_${unitEco}_${slotSuffix}`;
-      finalPoints = [
-        { x: '60.02%', y: '64.61%' },
-        { x: '51.66%', y: '60.38%' },
-        { x: '48.15%', y: '55.64%' },
-        { x: '36.50%', y: '33.00%' },
-        ...[...aisleWaypoints].reverse(),
-        ...[...pullOutSteps].reverse(),
-        ...(slotPt ? [slotPt] : []),
-      ];
-    }
+  } else if (direction === 'from_mantenimiento') {
+    routeId = `fromManto_${unitEco}_${slotSuffix}`;
+    finalPoints = [
+      { x: '60.02%', y: '64.61%' },
+      { x: '51.66%', y: '60.38%' },
+      { x: '48.15%', y: '55.64%' },
+      { x: '36.40%', y: '32.96%' },
+      slotPt || filteredPoints[filteredPoints.length - 1],
+    ];
   }
 
   const calculated = getRouteDistances(finalPoints);
