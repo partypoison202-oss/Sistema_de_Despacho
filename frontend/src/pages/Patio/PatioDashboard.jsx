@@ -592,6 +592,14 @@ const PatioDashboard = () => {
       lastFleetRef.current = selectedFleet;
     }
 
+    // Capturar los cajones previos (antes del cambio) y pre-asignar los cajones destino
+    // de forma síncrona desde persistentSlotsRef para evitar closures desactualizados
+    // y garantizar que entradas, salidas y cambios a taller usen siempre el corredor exacto del cajón.
+    const prevSlotsMap = new Map(persistentSlotsRef.current);
+    const incomingBaseUnits = apiUnits.filter((u) => isUnitInBase(u));
+    const nextSlotsMap = assignSlotsToUnits(incomingBaseUnits);
+    setUnitSlots(nextSlotsMap);
+
     setDisplayUnits((prevUnits) => {
       const nextDisplay = [];
       const incomingMap = new Map(apiUnits.map((u) => [u.numero_eco, u]));
@@ -611,7 +619,7 @@ const PatioDashboard = () => {
                 opacity: 1,
               });
             } else {
-              const targetSlot = unitSlots.get(incoming.numero_eco);
+              const targetSlot = nextSlotsMap.get(incoming.numero_eco);
               const route = buildRouteForUnit(targetSlot, 'enter', incoming.numero_eco);
               nextDisplay.push({
                 ...incoming,
@@ -633,7 +641,7 @@ const PatioDashboard = () => {
           const prevInBase = isUnitInBase(prev);
 
           if (prevInBase && !inBase) {
-            const currentSlot = unitSlots.get(prev.numero_eco);
+            const currentSlot = prevSlotsMap.get(prev.numero_eco) || nextSlotsMap.get(prev.numero_eco);
             const route = buildRouteForUnit(currentSlot, 'exit', prev.numero_eco);
             const endpoints = getRouteEndpoints(route.id);
             if (!endpoints) return;
@@ -649,7 +657,7 @@ const PatioDashboard = () => {
             });
           } else if (!prevInBase && inBase) {
             const merged = mergeUnitData(incoming, prev);
-            const targetSlot = unitSlots.get(merged.numero_eco);
+            const targetSlot = nextSlotsMap.get(merged.numero_eco);
             const route = buildRouteForUnit(targetSlot, 'enter', merged.numero_eco);
             nextDisplay.push({
               ...merged,
@@ -664,9 +672,11 @@ const PatioDashboard = () => {
             if (changedToOrFromMaintenance) {
               const merged = mergeUnitData(incoming, prev);
               const isMantenimiento = incoming.estatus === 'mantenimiento';
-              const currentSlot = unitSlots.get(prev.numero_eco);
+              const routeSlot = isMantenimiento
+                ? (prevSlotsMap.get(prev.numero_eco) || nextSlotsMap.get(prev.numero_eco))
+                : (nextSlotsMap.get(merged.numero_eco) || prevSlotsMap.get(prev.numero_eco));
               const route = buildRouteForUnit(
-                currentSlot,
+                routeSlot,
                 isMantenimiento ? 'to_mantenimiento' : 'from_mantenimiento',
                 prev.numero_eco
               );
