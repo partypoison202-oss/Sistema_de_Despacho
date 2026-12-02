@@ -32,11 +32,7 @@ const UnitPin = ({ unit, coords, angle, details, isHovered, onMouseEnter, onMous
 
   const transformStyle = `translate(-50%, -50%) scale(${scale}) rotate(${rotation}deg)`;
 
-  const transitionStyle = isAnimating
-    ? 'none'
-    : `top 0.8s cubic-bezier(0.25, 0.8, 0.25, 1),
-       left 0.8s cubic-bezier(0.25, 0.8, 0.25, 1),
-       opacity 0.4s ease`;
+  const transitionStyle = isAnimating ? 'none' : 'opacity 0.4s ease';
 
   const isManto = unit.estatus === 'mantenimiento';
   const fleetColor = FLEET_COLORS[unit.fleetId] || '#dc2626';

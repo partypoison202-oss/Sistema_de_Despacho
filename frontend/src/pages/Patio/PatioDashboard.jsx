@@ -394,9 +394,11 @@ const PatioDashboard = () => {
     return results.flat();
   }, []);
 
-  const { data: allApiUnits = [], isLoading: loading, refetch: forceFetchUnits } = useQuery({
+  const { data: allApiUnits = [], isLoading: loading, isFetchedAfterMount, refetch: forceFetchUnits } = useQuery({
     queryKey: ['unidades-patio-all'],
     queryFn: fetchAllUnitsData,
+    staleTime: 0,
+    refetchOnMount: 'always',
     refetchInterval: 5000,
     refetchOnWindowFocus: true,
   });
@@ -585,10 +587,14 @@ const PatioDashboard = () => {
     if (!apiUnits || apiUnits.length === 0) return;
 
     const isFleetChange = lastFleetRef.current !== selectedFleet;
-    const isInitial = isFirstLoadRef.current || isFleetChange;
+    // Mientras no se haya recibido la primera respuesta fresca al entrar a la página,
+    // tratar cualquier render previo (caché de React Query) como carga inicial sin animar saltos viejos.
+    const isInitial = isFirstLoadRef.current || isFleetChange || !isFetchedAfterMount;
 
-    if (isInitial) {
+    if (isFetchedAfterMount && isFirstLoadRef.current) {
       isFirstLoadRef.current = false;
+    }
+    if (isFleetChange) {
       lastFleetRef.current = selectedFleet;
     }
 
@@ -599,6 +605,18 @@ const PatioDashboard = () => {
     const incomingBaseUnits = apiUnits.filter((u) => isUnitInBase(u));
     const nextSlotsMap = assignSlotsToUnits(incomingBaseUnits);
     setUnitSlots(nextSlotsMap);
+
+    // En carga inicial o cambio de pestaña de flota, posicionar de inmediato sin animaciones fantasma
+    if (isInitial) {
+      setDisplayUnits(
+        incomingBaseUnits.map((incoming) => ({
+          ...incoming,
+          transitionState: 'idle',
+          opacity: 1,
+        }))
+      );
+      return;
+    }
 
     setDisplayUnits((prevUnits) => {
       const nextDisplay = [];
@@ -672,13 +690,17 @@ const PatioDashboard = () => {
             if (changedToOrFromMaintenance) {
               const merged = mergeUnitData(incoming, prev);
               const isMantenimiento = incoming.estatus === 'mantenimiento';
-              const routeSlot = isMantenimiento
+              const reserveSlot = isMantenimiento
                 ? (prevSlotsMap.get(prev.numero_eco) || nextSlotsMap.get(prev.numero_eco))
                 : (nextSlotsMap.get(merged.numero_eco) || prevSlotsMap.get(prev.numero_eco));
+              const mantoSlot = isMantenimiento
+                ? nextSlotsMap.get(merged.numero_eco)
+                : prevSlotsMap.get(prev.numero_eco);
               const route = buildRouteForUnit(
-                routeSlot,
+                reserveSlot,
                 isMantenimiento ? 'to_mantenimiento' : 'from_mantenimiento',
-                prev.numero_eco
+                prev.numero_eco,
+                mantoSlot
               );
               const endpoints = getRouteEndpoints(route.id);
               if (!endpoints) return;
@@ -727,7 +749,7 @@ const PatioDashboard = () => {
 
       return nextDisplay;
     });
-  }, [apiUnits]);
+  }, [apiUnits, isFetchedAfterMount]);
 
   // --- Detección booleana de unidades activas en animación ---
   const isAnimating = useMemo(() => {

@@ -699,11 +699,32 @@ export const getCorridorKeyForSlot = (slot) => {
   return 'isla2B_sur';
 };
 
+// Punto de convergencia oficial donde enlazan las 8 rutas calibradas (islas, lateral y mantenimiento)
+const JUNCTION_POINT = { x: 36.5, y: 33.0 };
+
+const sliceUntilJunction = (points) => {
+  if (!points || points.length === 0) return [];
+  let bestIdx = points.length - 1;
+  let bestDist = Infinity;
+  for (let i = 0; i < points.length; i++) {
+    const d = Math.hypot(toNum(points[i].x) - JUNCTION_POINT.x, toNum(points[i].y) - JUNCTION_POINT.y);
+    if (d < bestDist) {
+      bestDist = d;
+      bestIdx = i;
+    }
+  }
+  return points.slice(0, bestIdx + 1);
+};
+
+// Tramo calibrado exacto desde Taller/Mantenimiento hasta la convergencia (36.50%, 33.00%) sobre RUTA_ISLA5
+const MANTO_TO_JUNCTION = sliceUntilJunction(RUTA_ISLA5);
+const JUNCTION_TO_MANTO = [...MANTO_TO_JUNCTION].reverse();
+
 // ---------------------------------------------------------------------------
 // Constructor dinámico de rutas ajustadas a la posición exacta de cada cajón
 // Evita que la unidad retroceda por el pasillo o cruce sobre otros vehículos
 // ---------------------------------------------------------------------------
-export const buildRouteForUnit = (slot, direction = 'exit', unitEco = 'temp') => {
+export const buildRouteForUnit = (slot, direction = 'exit', unitEco = 'temp', secondarySlot = null) => {
   const corridorKey = getCorridorKeyForSlot(slot);
   const baseCorridor = CORREDORES[corridorKey] || CORREDORES.isla2B_sur;
   const isLateral = corridorKey === 'lateral';
@@ -716,13 +737,18 @@ export const buildRouteForUnit = (slot, direction = 'exit', unitEco = 'temp') =>
     const slotY = toNum(slot.top);
 
     if (isLateral) {
-      // En la lateral, las unidades bajan hacia el sur (y creciente)
-      const afterSlot = baseCorridor.filter((p) => toNum(p.y) >= slotY - 1.0);
-      filteredPoints = afterSlot.length >= 4 ? afterSlot : baseCorridor.slice(-8);
+      // En la lateral, las unidades bajan hacia el sur (y creciente) y luego suben por la curva hacia la salida.
+      // Usar findIndex + slice para NO recortar el tramo de regreso hacia el noroeste cuando y vuelve a bajar.
+      const startIdx = baseCorridor.findIndex((p) => toNum(p.y) >= slotY - 1.0);
+      filteredPoints = startIdx >= 0 && baseCorridor.length - startIdx >= 4
+        ? baseCorridor.slice(startIdx)
+        : baseCorridor.slice(-8);
     } else {
       // En las islas, las unidades avanzan hacia el oeste (x decreciente)
-      const afterSlot = baseCorridor.filter((p) => toNum(p.x) <= slotX + 1.5);
-      filteredPoints = afterSlot.length >= 3 ? afterSlot : baseCorridor.slice(-10);
+      const startIdx = baseCorridor.findIndex((p) => toNum(p.x) <= slotX + 1.5);
+      filteredPoints = startIdx >= 0 && baseCorridor.length - startIdx >= 3
+        ? baseCorridor.slice(startIdx)
+        : baseCorridor.slice(-10);
     }
   }
 
@@ -732,6 +758,9 @@ export const buildRouteForUnit = (slot, direction = 'exit', unitEco = 'temp') =>
   }
 
   const slotPt = slot ? { x: `${toNum(slot.left).toFixed(2)}%`, y: `${toNum(slot.top).toFixed(2)}%` } : null;
+  const secondaryPt = secondarySlot
+    ? { x: `${toNum(secondarySlot.left).toFixed(2)}%`, y: `${toNum(secondarySlot.top).toFixed(2)}%` }
+    : null;
   const slotSuffix = slot && slot.slotId ? slot.slotId : 'slot';
   let routeId = '';
   let finalPoints = filteredPoints;
@@ -745,22 +774,24 @@ export const buildRouteForUnit = (slot, direction = 'exit', unitEco = 'temp') =>
     finalPoints = slotPt ? [...reversed, slotPt] : reversed;
   } else if (direction === 'to_mantenimiento') {
     routeId = `toManto_${unitEco}_${slotSuffix}`;
-    // De reserva hacia mantenimiento
+    // De cajón de reserva -> pasillo + curva calibrada hasta (36.50%, 33.00%) -> RUTA_ISLA5 inversa -> cajón de taller
+    const corridorToJunction = sliceUntilJunction(filteredPoints);
     finalPoints = [
-      slotPt || filteredPoints[0],
-      { x: '36.40%', y: '32.96%' },
-      { x: '48.15%', y: '55.64%' },
-      { x: '51.66%', y: '60.38%' },
-      { x: '60.02%', y: '64.61%' },
+      ...(slotPt ? [slotPt] : []),
+      ...corridorToJunction,
+      ...JUNCTION_TO_MANTO.slice(1),
+      ...(secondaryPt ? [secondaryPt] : []),
     ];
   } else if (direction === 'from_mantenimiento') {
     routeId = `fromManto_${unitEco}_${slotSuffix}`;
+    // De cajón de taller -> RUTA_ISLA5 hasta (36.50%, 33.00%) -> curva + pasillo calibrado inverso -> cajón de reserva
+    const corridorToJunction = sliceUntilJunction(filteredPoints);
+    const junctionToCorridor = [...corridorToJunction].reverse();
     finalPoints = [
-      { x: '60.02%', y: '64.61%' },
-      { x: '51.66%', y: '60.38%' },
-      { x: '48.15%', y: '55.64%' },
-      { x: '36.40%', y: '32.96%' },
-      slotPt || filteredPoints[filteredPoints.length - 1],
+      ...(secondaryPt ? [secondaryPt] : []),
+      ...MANTO_TO_JUNCTION,
+      ...junctionToCorridor.slice(1),
+      ...(slotPt ? [slotPt] : []),
     ];
   }
 
