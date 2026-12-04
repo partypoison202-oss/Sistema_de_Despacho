@@ -310,3 +310,22 @@
     transform: translateX(-50%);
   }
 }
+
+/* Mantiene los modales y diálogos siempre por encima de la decoración */
+body:has(
+  .modal-backdrop,
+  .modal-overlay,
+  .ajustes-modal-overlay,
+  [role="dialog"],
+  .fixed.inset-0.z-50:not(.pointer-events-none),
+  .swal2-container
+) .deco-festiva {
+  z-index: 40;
+}
+
+/* Nunca mostrar decoraciones al imprimir reportes */
+@media print {
+  .deco-festiva {
+    display: none !important;
+  }
+}
