@@ -1,15 +1,28 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { AuthProvider, AuthContext } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import GlobalClock from './components/GlobalClock/GlobalClock';
 import ScrollToTop from './components/ScrollToTop/ScrollToTop';
+import DecoracionFestiva from './components/DecoracionFestiva';
 import { useRealtimeSync } from './hooks/useRealtimeSync';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useContext } from 'react';
 import PantallaCargaAcotma from './components/PantallaCarga/PantallaCargaAcotma';
 
 function RealtimeSyncManager() {
   // Sincronización / versionado en tiempo real desactivado para evitar sobrecarga y problemas de despliegue
   return null;
+}
+
+function DecoracionFestivaGlobal() {
+  const { user } = useContext(AuthContext) || {};
+  const { pathname } = useLocation();
+  const esLogin = pathname === '/' || pathname === '/login';
+
+  if (!user || esLogin) {
+    return null;
+  }
+
+  return <DecoracionFestiva />;
 }
 
 // ── Carga inmediata (siempre necesarios) ──────────────────────────────────────
@@ -99,6 +112,7 @@ function App() {
       <GlobalClock />
       <ScrollToTop />
       <BrowserRouter>
+        <DecoracionFestivaGlobal />
         <Suspense fallback={<PageLoader />}>
           <Routes>
             {/* Pantalla de Inicio de Sesión */}
