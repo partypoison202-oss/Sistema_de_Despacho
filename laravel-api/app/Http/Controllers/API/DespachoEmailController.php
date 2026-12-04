@@ -17,13 +17,17 @@ class DespachoEmailController extends Controller
 
         $pdfBinario = base64_decode($request->input('pdf_base64'));
         $nombreArchivo = $request->input('nombre_archivo');
-        $destinatario = 'fortalezacggo015@gmail.com';
+        $destinatarios = [
+            'fortalezacggo015@gmail.com',
+            'sitmahverificacion@gmail.com',
+            'acotma.stm@gmail.com',
+        ];
 
         try {
-            Mail::send([], [], function ($message) use ($destinatario, $pdfBinario, $nombreArchivo) {
+            Mail::send([], [], function ($message) use ($destinatarios, $pdfBinario, $nombreArchivo) {
                 $fecha = now()->format('d/m/Y');
                 $message
-                    ->to($destinatario)
+                    ->to($destinatarios)
                     ->subject("Programación Operativa Diaria — {$fecha}")
                     ->html("<p>Se adjunta la programación operativa del día <strong>{$fecha}</strong>.</p>")
                     ->attachData($pdfBinario, $nombreArchivo, ['mime' => 'application/pdf']);
