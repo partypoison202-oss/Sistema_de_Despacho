@@ -397,19 +397,19 @@ export const ColgantesCentralesNavidad = memo(function ColgantesCentralesNavidad
     >
       <NavidadDefs prefix={prefix} />
 
-      {/* Tramo centro-izquierdo (entre logo STM y logo ACOTMA) */}
+      {/* Tramo centro-izquierdo (entre botón regresar + logo STM y logo ACOTMA) */}
       <g className="deco-festiva__colgante deco-festiva__colgante--esfera">
-        <line x1="255" y1="0" x2="255" y2="96" stroke="#d1d5db" strokeWidth="1" opacity="0.85" />
-        <circle cx="255" cy="34" r="4" fill={`url(#${prefix}-perla)`} />
-        <EsferaRojaFacetada cx={255} cy={122} r={22} prefix={prefix} uid="c1" />
+        <line x1="285" y1="0" x2="285" y2="96" stroke="#d1d5db" strokeWidth="1" opacity="0.85" />
+        <circle cx="285" cy="34" r="4" fill={`url(#${prefix}-perla)`} />
+        <EsferaRojaFacetada cx={285} cy={122} r={22} prefix={prefix} uid="c1" />
       </g>
 
       <g className="deco-festiva__colgante deco-festiva__colgante--2">
-        <line x1="345" y1="0" x2="345" y2="142" stroke="#d1d5db" strokeWidth="0.95" opacity="0.8" />
-        <circle cx="345" cy="48" r="4" fill={`url(#${prefix}-perla)`} />
-        <circle cx="345" cy="86" r="5.5" fill={`url(#${prefix}-perla)`} />
-        <circle cx="345" cy="116" r="4.2" fill={`url(#${prefix}-perla)`} />
-        <circle cx="345" cy="142" r="12" fill={`url(#${prefix}-perla)`} />
+        <line x1="365" y1="0" x2="365" y2="142" stroke="#d1d5db" strokeWidth="0.95" opacity="0.8" />
+        <circle cx="365" cy="48" r="4" fill={`url(#${prefix}-perla)`} />
+        <circle cx="365" cy="86" r="5.5" fill={`url(#${prefix}-perla)`} />
+        <circle cx="365" cy="116" r="4.2" fill={`url(#${prefix}-perla)`} />
+        <circle cx="365" cy="142" r="12" fill={`url(#${prefix}-perla)`} />
       </g>
 
       <g className="deco-festiva__colgante deco-festiva__colgante--3">

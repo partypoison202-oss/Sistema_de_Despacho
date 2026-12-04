@@ -4,7 +4,6 @@ import { useContext, useEffect } from 'react';
 import { AuthContext } from '../../context/AuthContext';
 import { ROLE_DEFAULT_MODULES } from '../../components/ProtectedRoute';
 import Header from '../../components/Header/Header';
-import DecoracionFestiva from '../../components/DecoracionFestiva';
 import MenuFooter from '../../components/MenuFooter/MenuFooter';
 import './Menu.css';
 
@@ -315,9 +314,8 @@ export default function Menu() {
   };
 
   return (
-    <div className="menu-page" style={{ position: 'relative' }}>
+    <div className="menu-page">
       <Header hideBackButton={true} />
-      <DecoracionFestiva />
 
       <main className="dashboard-main">
         <div className="dashboard-welcome">
