@@ -6,9 +6,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SettingsProvider } from './context/SettingsContext.jsx'
 
 import { setupFetchInterceptor } from './utils/setupFetchInterceptor'
+import { initGrayscaleCanvasInterceptor } from './utils/setupGrayscaleReports'
 
 // Inicializar interceptor global de fetch para manejo de sesiones expiradas / revocadas
 setupFetchInterceptor()
+// Inicializar interceptor liviano de escala de grises para imágenes en reportes (solo actúa si el modo está activo)
+initGrayscaleCanvasInterceptor()
 
 const queryClient = new QueryClient({
   defaultOptions: {

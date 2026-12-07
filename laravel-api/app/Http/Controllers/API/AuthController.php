@@ -59,14 +59,17 @@ class AuthController extends Controller
         // Cargar módulos del usuario (con fallback por rol si no tiene registros)
         $modulos = $this->resolverModulosUsuario($user);
         $pantallaCargaActiva = $this->obtenerEstadoPantallaCarga();
+        $escalaGrisesActiva = $this->obtenerEstadoEscalaGrises();
 
         return response()->json([
             'access_token'          => $token,
             'token_type'            => 'Bearer',
             'pantalla_carga_activa' => $pantallaCargaActiva,
+            'escala_grises_activa'  => $escalaGrisesActiva,
             'user'                  => array_merge($user->toArray(), [
                 'modulos'               => $modulos,
                 'pantalla_carga_activa' => $pantallaCargaActiva,
+                'escala_grises_activa'  => $escalaGrisesActiva,
             ]),
         ]);
     }
@@ -125,6 +128,7 @@ class AuthController extends Controller
             'is_online'             => true,
             'timestamp'             => now()->timestamp,
             'pantalla_carga_activa' => $this->obtenerEstadoPantallaCarga(),
+            'escala_grises_activa'  => $this->obtenerEstadoEscalaGrises(),
         ]);
     }
 
@@ -137,6 +141,7 @@ class AuthController extends Controller
             array_merge($user->toArray(), [
                 'modulos'               => $modulos,
                 'pantalla_carga_activa' => $this->obtenerEstadoPantallaCarga(),
+                'escala_grises_activa'  => $this->obtenerEstadoEscalaGrises(),
             ])
         );
     }
@@ -169,6 +174,36 @@ class AuthController extends Controller
         return response()->json([
             'status'                => 'success',
             'pantalla_carga_activa' => $estadoActualizado,
+        ]);
+    }
+
+    public function estadoEscalaGrises()
+    {
+        return response()->json([
+            'status'               => 'success',
+            'escala_grises_activa' => $this->obtenerEstadoEscalaGrises(),
+        ]);
+    }
+
+    public function toggleEscalaGrises(Request $request)
+    {
+        $user = $request->user()->load('role');
+        $rolCodigo = strtoupper(trim($user->role->codigo ?? ''));
+        $rolNombre = strtoupper(trim($user->role->nombre ?? ''));
+        $esAdmin = ($rolCodigo === 'ADMINISTRADOR' || $rolNombre === 'ADMINISTRADOR');
+
+        if (!$esAdmin) {
+            return response()->json([
+                'message' => 'No autorizado. Solo los administradores pueden modificar la escala de grises.',
+            ], 403);
+        }
+
+        $activa = (bool) $request->input('activa', false);
+        $estadoActualizado = $this->establecerEstadoEscalaGrises($activa);
+
+        return response()->json([
+            'status'               => 'success',
+            'escala_grises_activa' => $estadoActualizado,
         ]);
     }
 
@@ -223,6 +258,46 @@ class AuthController extends Controller
             return $activa;
         } catch (\Throwable $e) {
             return (bool) Cache::get('acotma_pantalla_carga_activa', false);
+        }
+    }
+
+    private function obtenerEstadoEscalaGrises(): bool
+    {
+        try {
+            $valor = Cache::remember('acotma_escala_grises_db_val', 15, function () {
+                $this->asegurarTablaSistemaConfig();
+                $v = \Illuminate\Support\Facades\DB::table('sistema_configuracion')
+                    ->where('clave', 'escala_grises_activa')
+                    ->value('valor');
+                return $v !== null ? (string) $v : '0';
+            });
+            return $valor === '1' || $valor === 'true';
+        } catch (\Throwable $e) {
+            return (bool) Cache::get('acotma_escala_grises_activa', false);
+        }
+    }
+
+    private function establecerEstadoEscalaGrises(bool $activa): bool
+    {
+        if ($activa) {
+            Cache::put('acotma_escala_grises_activa', true, now()->addDays(30));
+        } else {
+            Cache::forget('acotma_escala_grises_activa');
+        }
+        Cache::put('acotma_escala_grises_db_val', $activa ? '1' : '0', 15);
+
+        try {
+            $this->asegurarTablaSistemaConfig();
+            \Illuminate\Support\Facades\DB::table('sistema_configuracion')->updateOrInsert(
+                ['clave' => 'escala_grises_activa'],
+                [
+                    'valor'      => $activa ? '1' : '0',
+                    'updated_at' => now(),
+                ]
+            );
+            return $activa;
+        } catch (\Throwable $e) {
+            return (bool) Cache::get('acotma_escala_grises_activa', false);
         }
     }
 
