@@ -45,7 +45,7 @@ class ImportarDiaSiguiente extends Command
         $fechaHoy = Carbon::now('America/Mexico_City')->toDateString();
 
         // 1. Ejecutar el cambio de día (forzado manualmente desde CLI)
-        $resultado = DespachoController::ejecutarCambioDiaAutomatico(true);
+        $resultado = DespachoController::ejecutarCambioDiaForzado();
 
         // 2. Limpieza exhaustiva de encierros prematuros que pudieran haberse registrado hoy
         $eliminados = DB::table('historial_operativo')
