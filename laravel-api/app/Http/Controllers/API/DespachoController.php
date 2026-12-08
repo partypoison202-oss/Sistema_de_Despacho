@@ -18,6 +18,12 @@ class DespachoController extends Controller
 {
     private static array $schemaMetaCache = [];
 
+    private const CACHE_KEY_CAMBIO_DIA = 'cambio_dia_operativo_ejecutado_';
+
+    private const ESTATUS_BLOQUEADOS_TALLER = ['mantenimiento', 'percance'];
+
+    private static bool $forzarCambioDia = false;
+
     private static function hasCol(string $table, string $column): bool
     {
         $key = "col_{$table}_{$column}";
@@ -2652,6 +2658,59 @@ class DespachoController extends Controller
         ], 200);
     }
 
+    private static function registrarCacheCambioDia(string $fecha, bool $permanente = false): void
+    {
+        try {
+            $clave = self::CACHE_KEY_CAMBIO_DIA.$fecha;
+            if ($permanente) {
+                Cache::forever($clave, true);
+            } else {
+                Cache::put($clave, true, 300);
+            }
+        } catch (\Throwable $e) {
+            \Log::warning('No se pudo escribir caché de cambio de día: '.$e->getMessage());
+        }
+    }
+
+    private static function diaOperativoYaInicializado(string $fecha): bool
+    {
+        return DB::table('informacion_operativa')
+            ->whereNotIn(DB::raw('LOWER(estatus)'), self::ESTATUS_BLOQUEADOS_TALLER)
+            ->whereNotNull('fecha_registro')
+            ->whereDate('fecha_registro', $fecha)
+            ->exists();
+    }
+
+    private static function adquirirCandadoCambioDia(string $fechaHoy): ?array
+    {
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['cambio_dia_operativo_'.$fechaHoy]);
+        }
+
+        if (! self::$forzarCambioDia && self::diaOperativoYaInicializado($fechaHoy)) {
+            DB::commit();
+            self::registrarCacheCambioDia($fechaHoy, true);
+            \Log::info("Cambio de día operativo para {$fechaHoy} ya fue aplicado por otra petición concurrente; omitiendo ejecución duplicada.");
+
+            return [
+                'status'  => 'ignored',
+                'message' => "El cambio de día para {$fechaHoy} ya fue aplicado previamente.",
+            ];
+        }
+
+        return null;
+    }
+
+    public static function ejecutarCambioDiaForzado(): array
+    {
+        self::$forzarCambioDia = true;
+        try {
+            return self::ejecutarCambioDiaAutomatico();
+        } finally {
+            self::$forzarCambioDia = false;
+        }
+    }
+
     /**
      * Verifica y asegura que el cambio de día operativo se ejecute oportunamente.
      */
@@ -2660,25 +2719,19 @@ class DespachoController extends Controller
         $nowMexico = Carbon::now('America/Mexico_City');
         $hoy = $nowMexico->toDateString();
 
-        if (Cache::has('cambio_dia_operativo_ejecutado_'.$hoy)) {
+        if (Cache::has(self::CACHE_KEY_CAMBIO_DIA.$hoy)) {
             return;
         }
 
         // Si ya existen unidades operativas/reserva inicializadas con la fecha de hoy,
         // el día operativo actual ya está activo (evita reinicios a mitad del día tras limpiar caché o hacer deploy).
-        $diaYaInicializado = DB::table('informacion_operativa')
-            ->whereNotIn(DB::raw('LOWER(estatus)'), ['mantenimiento', 'percance'])
-            ->whereNotNull('fecha_registro')
-            ->whereDate('fecha_registro', $hoy)
-            ->exists();
-
-        if ($diaYaInicializado) {
-            Cache::put('cambio_dia_operativo_ejecutado_'.$hoy, true, 300);
+        if (self::diaOperativoYaInicializado($hoy)) {
+            self::registrarCacheCambioDia($hoy, false);
             return;
         }
 
         $esDiaAnterior = DB::table('informacion_operativa')
-            ->whereNotIn(DB::raw('LOWER(estatus)'), ['mantenimiento', 'percance'])
+            ->whereNotIn(DB::raw('LOWER(estatus)'), self::ESTATUS_BLOQUEADOS_TALLER)
             ->whereNotNull('fecha_registro')
             ->whereDate('fecha_registro', '<', $hoy)
             ->exists();
@@ -2687,7 +2740,7 @@ class DespachoController extends Controller
             self::ejecutarCambioDiaAutomatico();
         } else {
             // El día de hoy ya está inicializado y vigente, cachear para evitar la consulta a la BD en cada petición
-            Cache::put('cambio_dia_operativo_ejecutado_'.$hoy, true, 300);
+            self::registrarCacheCambioDia($hoy, false);
         }
     }
 
@@ -2702,6 +2755,11 @@ class DespachoController extends Controller
 
         try {
             DB::beginTransaction();
+
+            $omitido = self::adquirirCandadoCambioDia($fechaHoy);
+            if ($omitido !== null) {
+                return $omitido;
+            }
 
             // 1. Identificar unidades bloqueadas en Mantenimiento o Percance (deben permanecer excluidas del reseteo)
             $unidadesBloqueadas = DB::table('informacion_operativa')
@@ -2810,6 +2868,19 @@ class DespachoController extends Controller
                 }
 
                 $nuevosRegistros = DB::table($sourceTable)->get();
+
+                // Guardia crítica de seguridad: jamás vaciar informacion_operativa si la tabla origen
+                // devolvió 0 filas (previene pérdida de programación ante cualquier anomalía).
+                if ($nuevosRegistros->isEmpty()) {
+                    DB::rollBack();
+                    \Log::warning("Cambio de día abortado por seguridad: {$sourceTable} devolvió 0 registros; se preserva informacion_operativa intacta.");
+
+                    return [
+                        'status'  => 'ignored',
+                        'message' => "La tabla origen {$sourceTable} no devolvió registros; se preservó informacion_operativa.",
+                    ];
+                }
+
                 DB::table('informacion_operativa')->delete();
 
                 // Limpiar cualquier registro de encierro de hoy para garantizar que el nuevo día comience limpio
@@ -3268,7 +3339,7 @@ class DespachoController extends Controller
                     \Log::warning('No se pudieron trasladar los ciclos de mañana a hoy: '.$e->getMessage());
                 }
 
-                Cache::forever('cambio_dia_operativo_ejecutado_'.$fechaHoy, true);
+                self::registrarCacheCambioDia($fechaHoy, true);
 
                 \Log::info("Cambio de día operativo automático completado con éxito desde {$sourceTable}. Unidades en mantenimiento/percance preservadas.");
 
@@ -3347,7 +3418,7 @@ class DespachoController extends Controller
 
                 DB::commit();
 
-                Cache::forever('cambio_dia_operativo_ejecutado_'.$fechaHoy, true);
+                self::registrarCacheCambioDia($fechaHoy, true);
 
                 \Log::info('Cambio de día operativo automático completado preservando la programación activa de la flota (sin tabla mañana).');
 
@@ -3356,8 +3427,10 @@ class DespachoController extends Controller
                     'message' => 'Cambio de día aplicado preservando la programación operativa de la flota.',
                 ];
             }
-        } catch (\Exception $e) {
-            DB::rollBack();
+        } catch (\Throwable $e) {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
             \Log::error('Error en cambio de día operativo automático: '.$e->getMessage());
 
             return [
@@ -3395,7 +3468,7 @@ class DespachoController extends Controller
             ], 400);
         }
 
-        $resAuto = self::ejecutarCambioDiaAutomatico();
+        $resAuto = self::ejecutarCambioDiaForzado();
 
         // Si se configuraron ciclos para mañana, sincronizarlos para la fecha operativa actual al aplicar manualmente
         try {
