@@ -225,3 +225,32 @@ table { max-width: 100%; white-space: nowrap; min-width: 100%; }
   margin: 0 0 10px;
   text-transform: uppercase;
 }
+
+/* ── Modo Escala de Grises Global (activado por Administradores para todos los usuarios) ── */
+html.escala-grises::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  backdrop-filter: grayscale(100%);
+  -webkit-backdrop-filter: grayscale(100%);
+}
+
+@supports not ((backdrop-filter: grayscale(100%)) or (-webkit-backdrop-filter: grayscale(100%))) {
+  html.escala-grises {
+    filter: grayscale(100%);
+  }
+}
+
+/* Asegurar que la impresión directa (window.print / Guardar como PDF) también salga en escala de grises */
+@media print {
+  html.escala-grises {
+    filter: grayscale(100%) !important;
+    -webkit-filter: grayscale(100%) !important;
+  }
+
+  html.escala-grises::after {
+    display: none !important;
+  }
+}

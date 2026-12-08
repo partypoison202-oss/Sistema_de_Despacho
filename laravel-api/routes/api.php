@@ -219,6 +219,7 @@ Route::get('/api/fix-data', function() {
 
 Route::post('/login', [AuthController::class, 'login'])->name('login');
 Route::get('/sistema/pantalla-carga', [AuthController::class, 'estadoPantallaCarga']);
+Route::get('/sistema/escala-grises', [AuthController::class, 'estadoEscalaGrises']);
 Route::get('/reporte/general', [ReporteController::class, 'reporteGeneral']);
 Route::get('/justificantes/{filename}', [ConductorController::class, 'servirJustificante']);
 Route::get('/unidades/version', [DespachoController::class, 'getVersionUnidades']);
@@ -231,6 +232,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/heartbeat', [AuthController::class, 'heartbeat']);
     Route::post('/sistema/pantalla-carga', [AuthController::class, 'togglePantallaCarga']);
+    Route::post('/sistema/escala-grises', [AuthController::class, 'toggleEscalaGrises']);
 
     // Gestión de Usuarios
     Route::get('/users/roles', [UserController::class, 'roles']);

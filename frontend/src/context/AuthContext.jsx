@@ -2,6 +2,7 @@ import { createContext, useState, useEffect, useRef, useMemo, useCallback } from
 import API_BASE from '../config/api';
 import Swal from 'sweetalert2';
 import PantallaCargaAcotma from '../components/PantallaCarga/PantallaCargaAcotma';
+import { ensureGrayscaleReportHooks } from '../utils/setupGrayscaleReports';
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = createContext({
@@ -12,9 +13,13 @@ export const AuthContext = createContext({
   loading: false,
   setUser: () => {},
   canEditModulo: () => false,
+  esAdministrador: false,
   pantallaCargaActiva: false,
   activarPantallaCarga: () => {},
   finalizarPantallaCarga: () => {},
+  escalaGrisesActiva: false,
+  actualizandoEscalaGrises: false,
+  cambiarEstadoEscalaGrises: async () => ({ ok: false }),
 });
 
 // ── Mapa: código de módulo → ruta frontend ────────────────────────────────
@@ -53,6 +58,10 @@ export const AuthProvider = ({ children }) => {
   const [pantallaCargaActiva, setPantallaCargaActiva] = useState(() => {
     return localStorage.getItem('acotma_pantalla_carga_activa') === 'true';
   });
+  const [escalaGrisesActiva, setEscalaGrisesActiva] = useState(() => {
+    return localStorage.getItem('acotma_escala_grises_activa') === 'true';
+  });
+  const [actualizandoEscalaGrises, setActualizandoEscalaGrises] = useState(false);
   const sessionExpiredModalRef = useRef(false);
 
   const sincronizarPantallaCarga = useCallback((activa) => {
@@ -64,6 +73,91 @@ export const AuthProvider = ({ children }) => {
       localStorage.removeItem('acotma_pantalla_carga_activa');
     }
   }, []);
+
+  const sincronizarEscalaGrises = useCallback((activa) => {
+    const estado = Boolean(activa);
+    setEscalaGrisesActiva(estado);
+    document.documentElement.classList.toggle('escala-grises', estado);
+    if (estado) {
+      localStorage.setItem('acotma_escala_grises_activa', 'true');
+    } else {
+      localStorage.removeItem('acotma_escala_grises_activa');
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('escala-grises', escalaGrisesActiva);
+    if (escalaGrisesActiva) {
+      void ensureGrayscaleReportHooks();
+    }
+  }, [escalaGrisesActiva]);
+
+  // Consultar estado global de escala de grises incluso antes de iniciar sesión (pantalla Login)
+  useEffect(() => {
+    let cancelled = false;
+    const consultarEscalaGrises = () => {
+      fetch(`${API_BASE}/api/sistema/escala-grises`)
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (!cancelled && data && typeof data.escala_grises_activa === 'boolean') {
+            sincronizarEscalaGrises(data.escala_grises_activa);
+          }
+        })
+        .catch(() => {});
+    };
+
+    consultarEscalaGrises();
+
+    // Si no hay sesión (Login), refrescar periódicamente para reflejar cambios hechos por un Admin
+    if (!token) {
+      const timer = setInterval(consultarEscalaGrises, 10000);
+      const handleVis = () => {
+        if (document.visibilityState === 'visible') consultarEscalaGrises();
+      };
+      document.addEventListener('visibilitychange', handleVis);
+      return () => {
+        cancelled = true;
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', handleVis);
+      };
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, sincronizarEscalaGrises]);
+
+  const cambiarEstadoEscalaGrises = useCallback(async (activa) => {
+    const estado = Boolean(activa);
+    if (!token) {
+      return { ok: false, message: 'Sesión no válida.' };
+    }
+    setActualizandoEscalaGrises(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/sistema/escala-grises`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ activa: estado }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return {
+          ok: false,
+          message: data.message || 'No tienes permisos para modificar la escala de grises.',
+        };
+      }
+      const nuevoEstado = typeof data.escala_grises_activa === 'boolean' ? data.escala_grises_activa : estado;
+      sincronizarEscalaGrises(nuevoEstado);
+      return { ok: true, activa: nuevoEstado };
+    } catch {
+      return { ok: false, message: 'Error de conexión al actualizar la escala de grises.' };
+    } finally {
+      setActualizandoEscalaGrises(false);
+    }
+  }, [token, sincronizarEscalaGrises]);
 
   const cambiarEstadoPantallaCarga = useCallback(async (activa) => {
     const estado = Boolean(activa);
@@ -154,6 +248,9 @@ export const AuthProvider = ({ children }) => {
         if (typeof data?.pantalla_carga_activa === 'boolean') {
           sincronizarPantallaCarga(data.pantalla_carga_activa);
         }
+        if (typeof data?.escala_grises_activa === 'boolean') {
+          sincronizarEscalaGrises(data.escala_grises_activa);
+        }
       })
       .catch(() => {
         if (!sessionExpiredModalRef.current) {
@@ -192,6 +289,9 @@ export const AuthProvider = ({ children }) => {
         if (data && typeof data.pantalla_carga_activa === 'boolean') {
           sincronizarPantallaCarga(data.pantalla_carga_activa);
         }
+        if (data && typeof data.escala_grises_activa === 'boolean') {
+          sincronizarEscalaGrises(data.escala_grises_activa);
+        }
       })
       .catch(() => {});
     };
@@ -225,6 +325,9 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('acotma_es_admin', esAdmin ? 'true' : 'false');
     if (typeof userData?.pantalla_carga_activa === 'boolean') {
       sincronizarPantallaCarga(userData.pantalla_carga_activa);
+    }
+    if (typeof userData?.escala_grises_activa === 'boolean') {
+      sincronizarEscalaGrises(userData.escala_grises_activa);
     }
   };
 
@@ -286,10 +389,24 @@ export const AuthProvider = ({ children }) => {
     loading,
     setUser,
     canEditModulo,
+    esAdministrador: esAdministradorActual,
     pantallaCargaActiva,
     activarPantallaCarga: () => cambiarEstadoPantallaCarga(true),
     finalizarPantallaCarga: () => cambiarEstadoPantallaCarga(false),
-  }), [user, token, loading, pantallaCargaActiva, cambiarEstadoPantallaCarga]);
+    escalaGrisesActiva,
+    actualizandoEscalaGrises,
+    cambiarEstadoEscalaGrises,
+  }), [
+    user,
+    token,
+    loading,
+    esAdministradorActual,
+    pantallaCargaActiva,
+    cambiarEstadoPantallaCarga,
+    escalaGrisesActiva,
+    actualizandoEscalaGrises,
+    cambiarEstadoEscalaGrises,
+  ]);
 
   return (
     <AuthContext.Provider value={contextValue}>
