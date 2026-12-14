@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useContext, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import Header from '../../components/Header/Header';
 import { AuthContext } from '../../context/AuthContext';
@@ -12,6 +12,7 @@ import GeneracionGafete from './GeneracionGafete';
 import EstadisticasOperadores from './EstadisticasOperadores';
 import GestionFaltasOperadores from './GestionFaltasOperadores';
 import ItinerarioAsistencias from './ItinerarioAsistencias';
+import ReporteriaVigencias from './ReporteriaVigencias';
 import ModalAsignarFechas from './ModalAsignarFechas';
 import LoaderBusAcotma from '../../components/PantallaCarga/LoaderBusAcotma';
 import PantallaCargaAcotma from '../../components/PantallaCarga/PantallaCargaAcotma';
@@ -405,13 +406,14 @@ export default function Operadores() {
   const [nombres, setNombres] = useState('');
   const [apellidos, setApellidos] = useState('');
   const [tipoTarjeton, setTipoTarjeton] = useState('');
+  const [expedicionTarjeton, setExpedicionTarjeton] = useState('');
+  const [vencimientoTarjeton, setVencimientoTarjeton] = useState('');
+  const [numeroLicencia, setNumeroLicencia] = useState('');
   const [vigenciaLicencia, setVigenciaLicencia] = useState('');
   const [sexo, setSexo] = useState('');
   const [fechaNacimiento, setFechaNacimiento] = useState('');
   const [telefono, setTelefono] = useState('');
-  const [ref1Nombre, setRef1Nombre] = useState('');
   const [ref1Telefono, setRef1Telefono] = useState('');
-  const [ref2Nombre, setRef2Nombre] = useState('');
   const [ref2Telefono, setRef2Telefono] = useState('');
   const [fechaIngreso, setFechaIngreso] = useState('');
   const [foto, setFoto] = useState(null);
@@ -467,19 +469,20 @@ export default function Operadores() {
     }
   };
 
-  const handleRefNombreChange = (e, setter) => {
+  const handleNumeroLicenciaChange = (e) => {
     const val = e.target.value.toUpperCase();
-    const filtered = val.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ\s]/g, '');
-    if (filtered.length <= 100) {
-      setter(filtered);
+    const filtered = val.replace(/[^A-Z0-9/\s-]/g, '');
+    if (filtered.length <= 50) {
+      setNumeroLicencia(filtered);
     }
   };
 
-  const parseRef = (refStr) => {
-    if (!refStr) return ['', ''];
-    const parts = refStr.split(' - ');
-    if (parts.length === 2) return parts;
-    return [parts[0] || '', parts.slice(1).join(' - ') || ''];
+  const extractRefPhone = (refStr) => {
+    if (!refStr) return '';
+    const str = String(refStr).trim();
+    const parts = str.split(' - ');
+    const candidate = parts.length >= 2 ? parts[parts.length - 1] : str;
+    return candidate.replace(/\D/g, '').slice(0, 10);
   };
 
   const handleTarjetonChange = (e) => {
@@ -518,22 +521,21 @@ export default function Operadores() {
           if (c.nombres) setNombres(c.nombres.toUpperCase());
           if (c.apellidos) setApellidos(c.apellidos.toUpperCase());
           if (c.tipo_tarjeton) setTipoTarjeton(c.tipo_tarjeton);
+          if (c.expedicion_tarjeton) setExpedicionTarjeton(String(c.expedicion_tarjeton).substring(0, 10));
+          if (c.vencimiento_tarjeton) setVencimientoTarjeton(String(c.vencimiento_tarjeton).substring(0, 10));
           if (c.sexo) setSexo(c.sexo);
           if (c.telefono) setTelefono(c.telefono);
-          if (c.vigencia_licencia) setVigenciaLicencia(c.vigencia_licencia);
+          if (c.numero_licencia) setNumeroLicencia(c.numero_licencia.toUpperCase());
+          if (c.vigencia_licencia) setVigenciaLicencia(String(c.vigencia_licencia).substring(0, 10));
           if (c.fecha_nacimiento) setFechaNacimiento(c.fecha_nacimiento);
           // Para reingreso: la fecha a mostrar debe ser la nueva fecha de reingreso (por defecto hoy)
           // La primera fecha original queda guardada intacta en el expediente del operador
           setFechaIngreso(new Date().toISOString().split('T')[0]);
           if (c.referencia_1) {
-            const [r1n, r1t] = parseRef(c.referencia_1);
-            setRef1Nombre(r1n ? r1n.toUpperCase() : '');
-            setRef1Telefono(r1t || '');
+            setRef1Telefono(extractRefPhone(c.referencia_1));
           }
           if (c.referencia_2) {
-            const [r2n, r2t] = parseRef(c.referencia_2);
-            setRef2Nombre(r2n ? r2n.toUpperCase() : '');
-            setRef2Telefono(r2t || '');
+            setRef2Telefono(extractRefPhone(c.referencia_2));
           }
         }
       } else {
@@ -546,7 +548,30 @@ export default function Operadores() {
     }
   };
 
-  const [activeTab, setActiveTab] = useState('catalogo'); // 'catalogo' o 'kardex' o 'info_general'
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const validTabs = ['catalogo', 'kardex', 'gestion_faltas', 'itinerario', 'info_general', 'generacion_gafete', 'reporteria'];
+    return tabParam && validTabs.includes(tabParam) ? tabParam : 'catalogo';
+  });
+  const [initialConductorId, setInitialConductorId] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('conductor_id') || null;
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const tabParam = params.get('tab');
+    const condParam = params.get('conductor_id');
+    const validTabs = ['catalogo', 'kardex', 'gestion_faltas', 'itinerario', 'info_general', 'generacion_gafete', 'reporteria'];
+    if (tabParam && validTabs.includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+    if (condParam) {
+      setInitialConductorId(condParam);
+    }
+  }, [location.search]);
   const [savingId, setSavingId] = useState(null);
 
   // Modal Detalles (Amonestaciones/Reconocimientos)
@@ -771,15 +796,16 @@ export default function Operadores() {
     setTarjetonStatus(null);
     setVerificandoTarjeton(false);
     setTipoTarjeton('');
+    setExpedicionTarjeton('');
+    setVencimientoTarjeton('');
+    setNumeroLicencia('');
     setFoto(null);
     setQrFile(null);
     setVigenciaLicencia('');
     setSexo('');
     setFechaNacimiento('');
     setTelefono('');
-    setRef1Nombre('');
     setRef1Telefono('');
-    setRef2Nombre('');
     setRef2Telefono('');
     setFechaIngreso('');
     setShowAddModal(true);
@@ -830,15 +856,15 @@ export default function Operadores() {
       if (tarjetonManual.trim()) {
         payload.tarjeton = tarjetonManual.trim();
       }
+      if (expedicionTarjeton) payload.expedicion_tarjeton = expedicionTarjeton;
+      if (vencimientoTarjeton) payload.vencimiento_tarjeton = vencimientoTarjeton;
+      if (numeroLicencia.trim()) payload.numero_licencia = numeroLicencia.trim().toUpperCase();
       if (vigenciaLicencia) payload.vigencia_licencia = vigenciaLicencia;
       if (sexo) payload.sexo = sexo;
       if (fechaNacimiento) payload.fecha_nacimiento = fechaNacimiento;
       if (telefono) payload.telefono = telefono;
-      const ref1 = [ref1Nombre.trim().toUpperCase(), ref1Telefono.trim()].filter(Boolean).join(' - ');
-      if (ref1) payload.referencia_1 = ref1;
-
-      const ref2 = [ref2Nombre.trim().toUpperCase(), ref2Telefono.trim()].filter(Boolean).join(' - ');
-      if (ref2) payload.referencia_2 = ref2;
+      if (ref1Telefono.trim()) payload.referencia_1 = ref1Telefono.trim();
+      if (ref2Telefono.trim()) payload.referencia_2 = ref2Telefono.trim();
       
       if (tarjetonStatus?.es_baja) {
         payload.fecha_reingreso = fechaIngreso;
@@ -924,18 +950,15 @@ export default function Operadores() {
     setNombres(c.nombres ? c.nombres.toUpperCase() : '');
     setApellidos(c.apellidos ? c.apellidos.toUpperCase() : '');
     setTipoTarjeton(c.tipo_tarjeton === 'C' ? 'C' : 'B');
-    setVigenciaLicencia(c.vigencia_licencia || '');
+    setExpedicionTarjeton(c.expedicion_tarjeton ? String(c.expedicion_tarjeton).substring(0, 10) : '');
+    setVencimientoTarjeton(c.vencimiento_tarjeton ? String(c.vencimiento_tarjeton).substring(0, 10) : '');
+    setNumeroLicencia(c.numero_licencia ? c.numero_licencia.toUpperCase() : '');
+    setVigenciaLicencia(c.vigencia_licencia ? String(c.vigencia_licencia).substring(0, 10) : '');
     setSexo(c.sexo || '');
     setFechaNacimiento(c.fecha_nacimiento || '');
     setTelefono(c.telefono || '');
-
-    const [r1n, r1t] = parseRef(c.referencia_1);
-    setRef1Nombre(r1n ? r1n.toUpperCase() : '');
-    setRef1Telefono(r1t);
-
-    const [r2n, r2t] = parseRef(c.referencia_2);
-    setRef2Nombre(r2n ? r2n.toUpperCase() : '');
-    setRef2Telefono(r2t);
+    setRef1Telefono(extractRefPhone(c.referencia_1));
+    setRef2Telefono(extractRefPhone(c.referencia_2));
     setFechaIngreso(c.fecha_ingreso || '');
     setFoto(null);
     setQrFile(null);
@@ -985,16 +1008,16 @@ export default function Operadores() {
         nombres: nombresLimpio.toUpperCase(),
         apellidos: apellidosLimpio.toUpperCase(),
         tipo_tarjeton: tipoTarjeton.trim(),
+        expedicion_tarjeton: expedicionTarjeton || null,
+        vencimiento_tarjeton: vencimientoTarjeton || null,
+        numero_licencia: numeroLicencia.trim().toUpperCase() || null,
+        vigencia_licencia: vigenciaLicencia || null,
       };
-      if (vigenciaLicencia) payload.vigencia_licencia = vigenciaLicencia;
       if (sexo) payload.sexo = sexo;
       if (fechaNacimiento) payload.fecha_nacimiento = fechaNacimiento;
       if (telefono) payload.telefono = telefono;
-      const ref1 = [ref1Nombre.trim().toUpperCase(), ref1Telefono.trim()].filter(Boolean).join(' - ');
-      if (ref1) payload.referencia_1 = ref1;
-
-      const ref2 = [ref2Nombre.trim().toUpperCase(), ref2Telefono.trim()].filter(Boolean).join(' - ');
-      if (ref2) payload.referencia_2 = ref2;
+      payload.referencia_1 = ref1Telefono.trim() || null;
+      payload.referencia_2 = ref2Telefono.trim() || null;
       if (fechaIngreso) payload.fecha_ingreso = fechaIngreso;
 
       const res = await fetch(`${API_BASE}/api/conductores/${selectedConductor.id}`, {
@@ -1278,6 +1301,13 @@ export default function Operadores() {
             >
               Itinerario de Asistencias
             </button>
+            <button
+              type="button"
+              className={`tab-btn ${activeTab === 'reporteria' ? 'active' : ''}`}
+              onClick={() => setActiveTab('reporteria')}
+            >
+              Reportería
+            </button>
           </div>
         </div>
 
@@ -1287,7 +1317,7 @@ export default function Operadores() {
           </div>
         )}
 
-        {activeTab !== 'info_general' && activeTab !== 'generacion_gafete' && activeTab !== 'estadisticas' && activeTab !== 'gestion_faltas' && activeTab !== 'itinerario' && (
+        {activeTab !== 'info_general' && activeTab !== 'generacion_gafete' && activeTab !== 'estadisticas' && activeTab !== 'gestion_faltas' && activeTab !== 'itinerario' && activeTab !== 'reporteria' && (
           <div className="bg-white rounded-2xl p-4 mb-6 shadow-sm border border-slate-200">
             <div className="flex flex-col md:flex-row items-center gap-4">
               <div className="relative w-full md:flex-1">
@@ -1703,9 +1733,11 @@ export default function Operadores() {
         ) : activeTab === 'itinerario' ? (
           <ItinerarioAsistencias getAuthHeaders={getAuthHeaders} conductores={conductores} />
         ) : activeTab === 'info_general' ? (
-          <InfoGeneralOperador conductores={conductores} />
+          <InfoGeneralOperador conductores={conductores} initialConductorId={initialConductorId} />
         ) : activeTab === 'generacion_gafete' ? (
           <GeneracionGafete conductores={conductores} />
+        ) : activeTab === 'reporteria' ? (
+          <ReporteriaVigencias conductores={conductores} />
         ) : null}
       </main>
 
@@ -2005,31 +2037,45 @@ export default function Operadores() {
                   <label className="form-label">{tarjetonStatus?.es_baja ? 'Fecha de Reingreso' : 'Fecha de Ingreso'}</label>
                   <AppleDatePicker value={fechaIngreso} onChange={setFechaIngreso} disableFuture={true} />
                 </div>
+              </div>
+
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Documentación (Tarjetón y Licencia)</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Vigencia Licencia</label>
+                  <label className="form-label">Expedición de Tarjetón</label>
+                  <AppleDatePicker value={expedicionTarjeton} onChange={setExpedicionTarjeton} disableFuture={false} disablePast={false} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Vencimiento de Tarjetón</label>
+                  <AppleDatePicker value={vencimientoTarjeton} onChange={setVencimientoTarjeton} disableFuture={false} disablePast={false} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Número de Licencia</label>
+                  <input
+                    type="text"
+                    className="modal-input"
+                    style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }}
+                    value={numeroLicencia}
+                    onChange={handleNumeroLicenciaChange}
+                    placeholder="Ej. HGO-1048-2024"
+                    maxLength={50}
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Vencimiento de Licencia</label>
                   <AppleDatePicker value={vigenciaLicencia} onChange={setVigenciaLicencia} disableFuture={false} disablePast={false} />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.5rem' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 1 - Nombre</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }} value={ref1Nombre} onChange={e => handleRefNombreChange(e, setRef1Nombre)} placeholder="Ej. JUAN PÉREZ" />
-                </div>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 1 - Teléfono</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref1Telefono} onChange={e => handlePhoneChange(e, setRef1Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
-                </div>
-              </div>
-
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Referencias Personales</h3>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 2 - Nombre</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }} value={ref2Nombre} onChange={e => handleRefNombreChange(e, setRef2Nombre)} placeholder="Ej. MARÍA LÓPEZ" />
+                  <label className="form-label">Referencia 1 - Teléfono</label>
+                  <input type="text" inputMode="numeric" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref1Telefono} onChange={e => handlePhoneChange(e, setRef1Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 2 - Teléfono</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref2Telefono} onChange={e => handlePhoneChange(e, setRef2Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
+                  <label className="form-label">Referencia 2 - Teléfono</label>
+                  <input type="text" inputMode="numeric" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref2Telefono} onChange={e => handlePhoneChange(e, setRef2Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
                 </div>
               </div>
 
@@ -2312,31 +2358,45 @@ export default function Operadores() {
                   <label className="form-label">Fecha de Ingreso</label>
                   <AppleDatePicker value={fechaIngreso} onChange={setFechaIngreso} disableFuture={true} />
                 </div>
+              </div>
+
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Documentación (Tarjetón y Licencia)</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Vigencia Licencia</label>
+                  <label className="form-label">Expedición de Tarjetón</label>
+                  <AppleDatePicker value={expedicionTarjeton} onChange={setExpedicionTarjeton} disableFuture={false} disablePast={false} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Vencimiento de Tarjetón</label>
+                  <AppleDatePicker value={vencimientoTarjeton} onChange={setVencimientoTarjeton} disableFuture={false} disablePast={false} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Número de Licencia</label>
+                  <input
+                    type="text"
+                    className="modal-input"
+                    style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }}
+                    value={numeroLicencia}
+                    onChange={handleNumeroLicenciaChange}
+                    placeholder="Ej. HGO-1048-2024"
+                    maxLength={50}
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Vencimiento de Licencia</label>
                   <AppleDatePicker value={vigenciaLicencia} onChange={setVigenciaLicencia} disableFuture={false} disablePast={false} />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.5rem' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 1 - Nombre</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }} value={ref1Nombre} onChange={e => handleRefNombreChange(e, setRef1Nombre)} placeholder="Ej. JUAN PÉREZ" />
-                </div>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 1 - Teléfono</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref1Telefono} onChange={e => handlePhoneChange(e, setRef1Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
-                </div>
-              </div>
-
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Referencias Personales</h3>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 2 - Nombre</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }} value={ref2Nombre} onChange={e => handleRefNombreChange(e, setRef2Nombre)} placeholder="Ej. MARÍA LÓPEZ" />
+                  <label className="form-label">Referencia 1 - Teléfono</label>
+                  <input type="text" inputMode="numeric" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref1Telefono} onChange={e => handlePhoneChange(e, setRef1Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 2 - Teléfono</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref2Telefono} onChange={e => handlePhoneChange(e, setRef2Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
+                  <label className="form-label">Referencia 2 - Teléfono</label>
+                  <input type="text" inputMode="numeric" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref2Telefono} onChange={e => handlePhoneChange(e, setRef2Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
                 </div>
               </div>
 

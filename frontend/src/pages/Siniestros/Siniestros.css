@@ -1,0 +1,592 @@
+/* ═══════════════════════════════════════════════════════════════════
+   MÓDULO DE SINIESTROS — ACOTMA
+   Diseño limpio, modular e institucional a todo lo ancho.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.siniestros-page {
+  min-height: 100vh;
+  background-color: #f1f5f9;
+  display: flex;
+  flex-direction: column;
+}
+
+.siniestros-main {
+  width: 100%;
+  padding: 1.35rem 1.75rem 3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  box-sizing: border-box;
+}
+
+/* ── Barra de Filtros Tipo Segmented Control ── */
+.siniestros-toolbar {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.siniestros-toolbar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.siniestros-toolbar__heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #475569;
+}
+
+.siniestros-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  background: #e2e8f0;
+  padding: 0.26rem;
+  border-radius: 12px;
+  gap: 0.2rem;
+}
+
+.siniestros-segmented__btn {
+  background: transparent;
+  border: none;
+  color: #475569;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.45rem 0.95rem;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.siniestros-segmented__btn:hover {
+  color: #0f172a;
+}
+
+.siniestros-segmented__btn.active {
+  background: #ffffff;
+  color: var(--color-maroon, #601a2a);
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+}
+
+/* ── Sub-barra compacta para "Otro" ── */
+.siniestros-custom-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.85rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.6rem 0.9rem;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.siniestros-custom-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  background: #f1f5f9;
+  border-radius: 9px;
+  padding: 0.2rem;
+}
+
+.siniestros-custom-switch__btn {
+  background: transparent;
+  border: none;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.34rem 0.78rem;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.siniestros-custom-switch__btn.active {
+  background: var(--color-maroon, #601a2a);
+  color: #ffffff;
+}
+
+.siniestros-date-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.siniestros-date-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.siniestros-date-input input[type='date'] {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #0f172a;
+  border-radius: 8px;
+  padding: 0.36rem 0.65rem;
+  font-size: 0.8rem;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.siniestros-date-input input[type='date']:focus {
+  background: #ffffff;
+  border-color: var(--color-maroon, #601a2a);
+  box-shadow: 0 0 0 3px rgba(96, 26, 42, 0.1);
+}
+
+.siniestros-date-sep {
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+/* ── Error Alert ── */
+.siniestros-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+/* ── Tarjeta Full-Width de Siniestros Totales ── */
+.siniestros-total-banner {
+  width: 100%;
+  background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+  border: 1px solid #e2e8f0;
+  border-left: 5px solid var(--color-maroon, #601a2a);
+  border-radius: 18px;
+  padding: 1.65rem 2rem;
+  box-shadow: 0 6px 20px -10px rgba(15, 23, 42, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  box-sizing: border-box;
+}
+
+.siniestros-total-banner__left {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.siniestros-total-banner__icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  background: #f7eaef;
+  color: var(--color-maroon, #601a2a);
+  border: 1px solid rgba(96, 26, 42, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.siniestros-total-banner__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.siniestros-total-banner__eyebrow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-maroon, #601a2a);
+}
+
+.siniestros-total-banner__title {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.siniestros-total-banner__period {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.siniestros-total-banner__metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.15rem;
+  flex-shrink: 0;
+  padding-left: 1.75rem;
+  border-left: 1px solid #e2e8f0;
+}
+
+.siniestros-total-banner__value {
+  font-size: 3.25rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--color-maroon, #601a2a);
+  font-variant-numeric: tabular-nums;
+  min-height: 3.25rem;
+  display: flex;
+  align-items: center;
+}
+
+.siniestros-total-banner__unit {
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #64748b;
+}
+
+.siniestros-skeleton {
+  display: inline-block;
+  width: 96px;
+  height: 2.8rem;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: siniestrosShimmer 1.2s infinite;
+}
+
+.siniestros-skeleton--sm {
+  width: 48px;
+  height: 1.65rem;
+  border-radius: 7px;
+}
+
+/* ── Grupos de Tarjetas Pequeñas de Detalle ── */
+.siniestros-section-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.siniestros-section-label {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #64748b;
+  padding-left: 0.15rem;
+}
+
+.siniestros-mini-grid {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.siniestros-mini-grid--tipos {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.siniestros-mini-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 3px solid var(--mini-accent, #601a2a);
+  border-radius: 14px;
+  padding: 0.9rem 1rem;
+  box-shadow: 0 2px 10px -6px rgba(15, 23, 42, 0.1);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.65rem;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.siniestros-mini-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px -10px rgba(15, 23, 42, 0.18);
+}
+
+.siniestros-mini-card__top {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.siniestros-mini-card__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--mini-accent, #601a2a);
+  flex-shrink: 0;
+}
+
+.siniestros-mini-card__label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #475569;
+  line-height: 1.25;
+}
+
+.siniestros-mini-card__bottom {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.siniestros-mini-card__value {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.05;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.siniestros-mini-card__pct {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #64748b;
+  background: #f1f5f9;
+  padding: 0.14rem 0.45rem;
+  border-radius: 999px;
+}
+
+@keyframes siniestrosShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* ── Grid de Gráficas Analíticas (2x2 a todo lo ancho) ── */
+.siniestros-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  width: 100%;
+}
+
+.siniestros-chart-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 1.2rem 1.35rem;
+  box-shadow: 0 2px 10px -6px rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+
+.siniestros-chart-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.siniestros-chart-card__title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.siniestros-chart-card__sub {
+  margin: 0.15rem 0 0;
+  font-size: 0.76rem;
+  color: #64748b;
+}
+
+.siniestros-chart-canvas {
+  width: 100%;
+  height: 270px;
+}
+
+.siniestros-chart-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 0.84rem;
+  background: #f8fafc;
+  border: 1px dashed #e2e8f0;
+  border-radius: 12px;
+  padding: 1rem;
+}
+
+/* ── Dona + Leyenda lateral ── */
+.siniestros-donut-wrap {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) minmax(175px, 1fr);
+  align-items: center;
+  gap: 0.85rem;
+  height: 270px;
+}
+
+.siniestros-donut-box {
+  width: 100%;
+  height: 240px;
+}
+
+.siniestros-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.siniestros-legend__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  background: #f8fafc;
+  border: 1px solid #f1f5f9;
+  border-radius: 10px;
+  font-size: 0.8rem;
+}
+
+.siniestros-legend__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.siniestros-legend__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.siniestros-legend__name {
+  color: #334155;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.siniestros-legend__val {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-weight: 800;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.siniestros-legend__val small {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+/* ── Mini Tabs dentro de la 4ta gráfica ── */
+.siniestros-mini-tabs {
+  display: inline-flex;
+  align-items: center;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 0.18rem;
+  gap: 0.15rem;
+}
+
+.siniestros-mini-tabs__btn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.3rem 0.65rem;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.siniestros-mini-tabs__btn:hover {
+  color: #0f172a;
+}
+
+.siniestros-mini-tabs__btn.active {
+  background: var(--color-maroon, #601a2a);
+  color: #ffffff;
+}
+
+@media (max-width: 1100px) {
+  .siniestros-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1200px) {
+  .siniestros-mini-grid--tipos {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .siniestros-donut-wrap {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  .siniestros-main {
+    padding: 1rem 1rem 2rem;
+  }
+
+  .siniestros-toolbar__row {
+    align-items: flex-start;
+  }
+
+  .siniestros-custom-bar {
+    justify-content: flex-start;
+  }
+
+  .siniestros-total-banner {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 1.35rem 1.4rem;
+  }
+
+  .siniestros-total-banner__metric {
+    width: 100%;
+    align-items: flex-start;
+    padding-left: 0;
+    padding-top: 0.9rem;
+    border-left: none;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  .siniestros-mini-grid--tipos {
+    grid-template-columns: 1fr;
+  }
+}

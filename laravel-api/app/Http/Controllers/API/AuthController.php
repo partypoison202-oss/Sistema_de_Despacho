@@ -307,8 +307,8 @@ class AuthController extends Controller
             return ['despacho', 'operadores'];
         }
         $defaults = [
-            'ADMINISTRADOR'        => ['despacho','encierro','capturista','relevos','mantenimiento','centro_control','historial','titan','infraccion','mesa_control','operadores','maniobristas','carga_combustible','general','programacion_pasteles'],
-            'LECTURA'              => ['despacho','encierro','capturista','relevos','mantenimiento','centro_control','historial','titan','infraccion','mesa_control','operadores','maniobristas','carga_combustible','general','programacion_pasteles'],
+            'ADMINISTRADOR'        => ['despacho','encierro','capturista','relevos','mantenimiento','centro_control','historial','titan','siniestros','infraccion','mesa_control','operadores','maniobristas','carga_combustible','general','programacion_pasteles'],
+            'LECTURA'              => ['despacho','encierro','capturista','relevos','mantenimiento','centro_control','historial','titan','siniestros','infraccion','mesa_control','operadores','maniobristas','carga_combustible','general','programacion_pasteles'],
             'DESPACHO'             => ['despacho', 'historial'],
             'PLATAFORMA'           => ['mesa_control', 'historial'],
             'MESA_CONTROL'         => ['mesa_control', 'relevos', 'centro_control', 'historial'],

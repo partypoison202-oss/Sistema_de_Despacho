@@ -22,7 +22,7 @@ class ConductorController extends Controller
         if (self::$columnsChecked) return;
         self::$columnsChecked = true;
 
-        if (\Illuminate\Support\Facades\Cache::has('conductores_cols_verified')) {
+        if (\Illuminate\Support\Facades\Cache::has('conductores_cols_verified_v2')) {
             return;
         }
 
@@ -36,6 +36,26 @@ class ConductorController extends Controller
                 if (!Schema::hasColumn('conductores', 'tipo_tarjeton')) {
                     Schema::table('conductores', function (Blueprint $table) {
                         $table->string('tipo_tarjeton', 50)->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'expedicion_tarjeton')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->date('expedicion_tarjeton')->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'vencimiento_tarjeton')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->date('vencimiento_tarjeton')->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'numero_licencia')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->string('numero_licencia', 50)->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'vigencia_licencia')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->date('vigencia_licencia')->nullable();
                     });
                 }
                 if (!Schema::hasColumn('conductores', 'foto')) {
@@ -74,7 +94,7 @@ class ConductorController extends Controller
                     });
                 }
             }
-            \Illuminate\Support\Facades\Cache::put('conductores_cols_verified', true, 86400);
+            \Illuminate\Support\Facades\Cache::put('conductores_cols_verified_v2', true, 86400);
         } catch (\Throwable $e) {
             // Manejo silencioso si las columnas ya existen o si el driver de DB rechaza DDL durante GET
         }
@@ -227,10 +247,11 @@ class ConductorController extends Controller
             // Excluir blobs pesados (foto y qr_documento en base64) por defecto para aligerar la respuesta (de 67MB a ~150KB)
             if (!$request->boolean('con_fotos')) {
                 $columns = [
-                    'id', 'tarjeton', 'nombres', 'apellidos', 'tipo_tarjeton', 'estado_servicio', 'estatus',
+                    'id', 'tarjeton', 'nombres', 'apellidos', 'tipo_tarjeton', 'expedicion_tarjeton', 'vencimiento_tarjeton',
+                    'estado_servicio', 'estatus',
                     'ultima_capacitacion', 'proxima_capacitacion', 'accidentes_siniestros', 'faltas', 'retardos',
                     'amonestaciones', 'reconocimientos', 'condicionamientos_juridicos', 'condicionamientos_medicos',
-                    'permutas', 'permisos', 'evaluacion', 'observaciones', 'vigencia_licencia', 'sexo',
+                    'permutas', 'permisos', 'evaluacion', 'observaciones', 'numero_licencia', 'vigencia_licencia', 'sexo',
                     'fecha_nacimiento', 'telefono', 'referencia_1', 'referencia_2', 'fecha_ingreso', 'fecha_reingreso',
                     'amonestaciones_detalle', 'reconocimientos_detalle', 'permisos_detalle', 'permutas_detalle',
                     'accidentes_siniestros_detalle', 'faltas_detalle', 'retardos_detalle', 'descansos_detalle',
@@ -392,6 +413,94 @@ class ConductorController extends Controller
         $conductor->tiene_foto = !empty($conductor->foto);
         $conductor->tiene_qr = !empty($conductor->qr_documento);
 
+        // Adjuntar siniestros vinculados directamente desde el módulo de Siniestros (con fotos y seguimientos)
+        try {
+            if (Schema::hasTable('siniestros')) {
+                $tarjetonBase = trim(explode('_BAJA_', (string) ($conductor->tarjeton ?? ''))[0]);
+                $candidatosTarj = array_values(array_unique(array_filter([
+                    $tarjetonBase,
+                    ltrim($tarjetonBase, '0'),
+                    $tarjetonBase !== '' ? str_pad($tarjetonBase, 4, '0', STR_PAD_LEFT) : null,
+                ])));
+
+                $sinRows = DB::table('siniestros')
+                    ->leftJoin('unidades', 'siniestros.unidad_id', '=', 'unidades.id')
+                    ->select(
+                        'siniestros.*',
+                        'unidades.numero_eco as unidad_eco_db',
+                        'unidades.tipo as unidad_tipo_db'
+                    )
+                    ->where(function ($q) use ($conductor, $candidatosTarj) {
+                        $q->where('siniestros.conductor_id', $conductor->id);
+                        if (!empty($candidatosTarj)) {
+                            $q->orWhereIn('siniestros.conductor_tarjeton', $candidatosTarj);
+                        }
+                    })
+                    ->orderBy('siniestros.fecha_evento', 'desc')
+                    ->orderBy('siniestros.id', 'desc')
+                    ->get();
+
+                $sinIds = $sinRows->pluck('id')->values();
+                $fotosMap = $sinIds->isNotEmpty() && Schema::hasTable('siniestros_fotos')
+                    ? DB::table('siniestros_fotos')->whereIn('siniestro_id', $sinIds)->get()->groupBy('siniestro_id')
+                    : collect();
+                $segMap = $sinIds->isNotEmpty() && Schema::hasTable('siniestros_seguimientos')
+                    ? DB::table('siniestros_seguimientos')->whereIn('siniestro_id', $sinIds)->orderBy('fecha', 'desc')->orderBy('id', 'desc')->get()->groupBy('siniestro_id')
+                    : collect();
+
+                $conductor->siniestros_vinculados = $sinRows->map(function ($s) use ($fotosMap, $segMap) {
+                    $fotos = $fotosMap->get($s->id, collect())
+                        ->map(fn ($f) => !empty($f->ruta_foto) ? asset('storage/' . $f->ruta_foto) : null)
+                        ->filter()->values()->all();
+                    $seguimientos = $segMap->get($s->id, collect())
+                        ->map(fn ($sg) => [
+                            'id' => (int) $sg->id,
+                            'fecha' => substr((string) ($sg->fecha ?? $sg->created_at ?? ''), 0, 10),
+                            'estatus_nuevo' => $sg->estatus_nuevo ?? null,
+                            'accion' => $sg->accion ?? 'Seguimiento',
+                            'nota' => $sg->nota ?? '',
+                            'registrado_por' => $sg->registrado_por ?? 'Sistema',
+                            'created_at' => $sg->created_at ?? null,
+                        ])->values()->all();
+
+                    return [
+                        'id' => (int) $s->id,
+                        'folio' => $s->folio,
+                        'tipo_evento' => $s->tipo_evento,
+                        'fecha' => substr((string) $s->fecha_evento, 0, 10),
+                        'hora' => $s->hora_evento,
+                        'unidad' => $s->numero_economico ?: ($s->unidad_eco_db ?: 'S/N'),
+                        'tipo_unidad' => $s->tipo_unidad ?: ($s->unidad_tipo_db ?: 'SIN CLASIFICAR'),
+                        'ruta' => $s->ruta ?: 'Sin ruta',
+                        'ubicacion' => $s->ubicacion ?: 'Sin ubicación',
+                        'descripcion_hechos' => $s->descripcion_hechos,
+                        'lesionados_cantidad' => (int) ($s->lesionados_cantidad ?? 0),
+                        'fallecidos_cantidad' => (int) ($s->fallecidos_cantidad ?? 0),
+                        'danos_unidad' => $s->danos_unidad,
+                        'costo_estimado' => $s->costo_estimado !== null ? (float) $s->costo_estimado : null,
+                        'tercero_nombre' => $s->tercero_nombre,
+                        'tercero_vehiculo' => $s->tercero_vehiculo,
+                        'tercero_placas' => $s->tercero_placas,
+                        'con_seguro' => $s->con_seguro !== null ? (bool) $s->con_seguro : null,
+                        'aseguradora' => $s->aseguradora,
+                        'numero_siniestro_aseguradora' => $s->numero_siniestro_aseguradora,
+                        'responsabilidad' => $s->responsabilidad ?: 'PENDIENTE',
+                        'autoridad_interviniente' => $s->autoridad_interviniente,
+                        'estatus_legal' => $s->estatus_legal,
+                        'estatus_seguimiento' => $s->estatus_seguimiento ?: 'ABIERTO',
+                        'observaciones' => $s->observaciones,
+                        'registrado_por' => $s->registrado_por,
+                        'fotos' => $fotos,
+                        'seguimientos' => $seguimientos,
+                    ];
+                })->values()->all();
+            } else {
+                $conductor->siniestros_vinculados = [];
+            }
+        } catch (\Throwable $e) {
+            $conductor->siniestros_vinculados = [];
+        }
+
         return response()->json($conductor);
     }
 
@@ -439,8 +548,11 @@ class ConductorController extends Controller
                     'nombres' => mb_strtoupper((string)$conductor->nombres, 'UTF-8'),
                     'apellidos' => mb_strtoupper((string)$conductor->apellidos, 'UTF-8'),
                     'tipo_tarjeton' => $conductor->tipo_tarjeton,
+                    'expedicion_tarjeton' => $conductor->expedicion_tarjeton,
+                    'vencimiento_tarjeton' => $conductor->vencimiento_tarjeton,
                     'sexo' => $conductor->sexo,
                     'telefono' => $conductor->telefono,
+                    'numero_licencia' => $conductor->numero_licencia ? mb_strtoupper((string)$conductor->numero_licencia, 'UTF-8') : null,
                     'vigencia_licencia' => $conductor->vigencia_licencia,
                     'fecha_nacimiento' => $conductor->fecha_nacimiento,
                     'fecha_ingreso' => $conductor->fecha_ingreso,
@@ -476,6 +588,11 @@ class ConductorController extends Controller
             'apellidos' => 'required|string|max:100',
             'tarjeton' => 'nullable|string|max:50',
             'tipo_tarjeton' => 'required|string|max:50',
+            'expedicion_tarjeton' => 'nullable|date',
+            'vencimiento_tarjeton' => 'nullable|date',
+            'vigencia_licencia' => 'nullable|date',
+            'vencimiento_licencia' => 'nullable|date',
+            'numero_licencia' => 'nullable|string|max:50',
             'telefono' => 'nullable|string|digits:10',
             'sexo' => 'required|string|in:Masculino,Femenino'
         ]);
@@ -485,6 +602,10 @@ class ConductorController extends Controller
         $tarjetonInput = preg_replace('/\D/', '', trim((string)$request->tarjeton));
         $ref1 = $request->referencia_1 ? mb_strtoupper(trim($request->referencia_1), 'UTF-8') : null;
         $ref2 = $request->referencia_2 ? mb_strtoupper(trim($request->referencia_2), 'UTF-8') : null;
+        $numeroLicencia = $request->filled('numero_licencia') ? mb_strtoupper(trim($request->numero_licencia), 'UTF-8') : null;
+        $vigenciaLicencia = $request->vigencia_licencia ?? $request->vencimiento_licencia ?? null;
+        $expedicionTarjeton = $request->expedicion_tarjeton ?: null;
+        $vencimientoTarjeton = $request->vencimiento_tarjeton ?: null;
 
         if (!empty($tarjetonInput)) {
             // Normalizar a mínimo 4 dígitos si es puramente numérico
@@ -511,9 +632,12 @@ class ConductorController extends Controller
                 $conductor->apellidos = $apellidos;
                 $conductor->tarjeton = $tarjetonFinal;
                 $conductor->tipo_tarjeton = trim($request->tipo_tarjeton);
+                $conductor->expedicion_tarjeton = $expedicionTarjeton ?? $conductor->expedicion_tarjeton;
+                $conductor->vencimiento_tarjeton = $vencimientoTarjeton ?? $conductor->vencimiento_tarjeton;
                 $conductor->estado_servicio = 'disponible';
                 $conductor->estatus = 'activo';
-                $conductor->vigencia_licencia = $request->vigencia_licencia ?? $conductor->vigencia_licencia;
+                $conductor->numero_licencia = $numeroLicencia ?? $conductor->numero_licencia;
+                $conductor->vigencia_licencia = $vigenciaLicencia ?? $conductor->vigencia_licencia;
                 $conductor->sexo = $request->sexo ?? $conductor->sexo;
                 $conductor->fecha_nacimiento = $request->fecha_nacimiento ?? $conductor->fecha_nacimiento;
                 $conductor->telefono = $request->telefono ?? $conductor->telefono;
@@ -598,9 +722,12 @@ class ConductorController extends Controller
             'apellidos' => $apellidos,
             'tarjeton' => $tarjetonGenerado,
             'tipo_tarjeton' => trim($request->tipo_tarjeton),
+            'expedicion_tarjeton' => $expedicionTarjeton,
+            'vencimiento_tarjeton' => $vencimientoTarjeton,
             'estado_servicio' => 'disponible',
             'estatus' => 'activo',
-            'vigencia_licencia' => $request->vigencia_licencia ?? null,
+            'numero_licencia' => $numeroLicencia,
+            'vigencia_licencia' => $vigenciaLicencia,
             'sexo' => $request->sexo ?? null,
             'fecha_nacimiento' => $request->fecha_nacimiento ?? null,
             'telefono' => $request->telefono ?? null,
@@ -638,6 +765,8 @@ class ConductorController extends Controller
             'nombres' => 'sometimes|required|string|max:100',
             'apellidos' => 'sometimes|required|string|max:100',
             'tipo_tarjeton' => 'sometimes|required|string|max:50',
+            'expedicion_tarjeton' => 'sometimes|nullable|date',
+            'vencimiento_tarjeton' => 'sometimes|nullable|date',
             'estado_servicio' => 'sometimes|required|string|in:disponible,en_servicio,falta,maniobrista,permuta,incapacidad,descanso',
             'ultima_capacitacion' => 'sometimes|nullable|date',
             'proxima_capacitacion' => 'sometimes|nullable|date',
@@ -652,7 +781,9 @@ class ConductorController extends Controller
             'permisos' => 'sometimes|integer|min:0',
             'evaluacion' => 'sometimes|nullable|string|max:100',
             'observaciones' => 'sometimes|nullable|string|max:500',
+            'numero_licencia' => 'sometimes|nullable|string|max:50',
             'vigencia_licencia' => 'sometimes|nullable|date',
+            'vencimiento_licencia' => 'sometimes|nullable|date',
             'sexo' => 'sometimes|required|string|in:Masculino,Femenino',
             'fecha_nacimiento' => 'sometimes|nullable|date',
             'telefono' => 'sometimes|nullable|string|digits:10',
@@ -746,6 +877,9 @@ class ConductorController extends Controller
             'permisos',
             'evaluacion',
             'observaciones',
+            'expedicion_tarjeton',
+            'vencimiento_tarjeton',
+            'numero_licencia',
             'vigencia_licencia',
             'sexo',
             'fecha_nacimiento',
@@ -766,11 +900,17 @@ class ConductorController extends Controller
         foreach ($kardexFields as $field) {
             if ($request->has($field)) {
                 $val = $request->$field;
-                if (in_array($field, ['referencia_1', 'referencia_2']) && is_string($val)) {
-                    $val = mb_strtoupper(trim($val), 'UTF-8');
+                if (in_array($field, ['referencia_1', 'referencia_2', 'numero_licencia']) && is_string($val)) {
+                    $val = trim($val);
+                    $val = $val !== '' ? mb_strtoupper($val, 'UTF-8') : null;
+                } elseif (in_array($field, ['expedicion_tarjeton', 'vencimiento_tarjeton', 'vigencia_licencia', 'fecha_nacimiento', 'fecha_ingreso', 'fecha_reingreso']) && $val === '') {
+                    $val = null;
                 }
                 $conductor->$field = $val;
             }
+        }
+        if (!$request->has('vigencia_licencia') && $request->has('vencimiento_licencia')) {
+            $conductor->vigencia_licencia = $request->vencimiento_licencia ?: null;
         }
 
         $conductor->save();
