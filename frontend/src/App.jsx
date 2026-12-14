@@ -82,6 +82,7 @@ const DashboardBitacora      = lazy(() => lazyRetry(() => import('./pages/Centro
 const PatioDashboard         = lazy(() => lazyRetry(() => import('./pages/Patio/PatioDashboard')));
 const DashboardTitan         = lazy(() => lazyRetry(() => import('./pages/Titan/DashboardTitan')));
 const DetalleUnidadTitan     = lazy(() => lazyRetry(() => import('./pages/Titan/DetalleUnidadTitan')));
+const DashboardSiniestros    = lazy(() => lazyRetry(() => import('./pages/Siniestros/DashboardSiniestros')));
 const Mantenimiento          = lazy(() => lazyRetry(() => import('./pages/Mantenimiento/Mantenimiento')));
 const TitanDashboardStats      = lazy(() => lazyRetry(() => import('./pages/Titan/TitanDashboardStats')));
 const AsistenciasT6          = lazy(() => lazyRetry(() => import('./pages/AsistenciasT6/AsistenciasT6')));
@@ -137,6 +138,13 @@ function App() {
             <Route path="/titan/dashboard" element={
               <ProtectedRoute allowedModules={['titan']}>
                 <DashboardTitan />
+              </ProtectedRoute>
+            } />
+
+            {/* SINIESTROS Module (Consulta Analítica) */}
+            <Route path="/siniestros" element={
+              <ProtectedRoute allowedModules={['siniestros', 'titan', 'centro_control']}>
+                <DashboardSiniestros />
               </ProtectedRoute>
             } />
 
