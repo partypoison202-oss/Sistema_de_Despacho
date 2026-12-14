@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useContext, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useContext, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import Swal from 'sweetalert2';
@@ -7,6 +7,7 @@ import { AuthContext } from '../../context/AuthContext';
 import API_BASE from '../../config/api';
 import './Operadores.css';
 import InfoGeneralOperador from './InfoGeneralOperador';
+import KardexExpedienteT6 from './KardexExpedienteT6';
 import AppleDatePicker from '../Mantenimiento/components/AppleDatePicker';
 import GeneracionGafete from './GeneracionGafete';
 import EstadisticasOperadores from './EstadisticasOperadores';
@@ -390,6 +391,9 @@ export default function Operadores() {
   const [filterTipo, setFilterTipo] = useState('');
   const [filterEstadoServicio, setFilterEstadoServicio] = useState('');
   const [soloBajasKardex, setSoloBajasKardex] = useState(false);
+  const [kardexViewMode, setKardexViewMode] = useState('expediente'); // 'expediente' | 'tabla'
+  const [selectedKardexConductor, setSelectedKardexConductor] = useState(null);
+  const [showKardexSuggestions, setShowKardexSuggestions] = useState(false);
   const navigate = useNavigate();
 
   // Paginación para Kardex
@@ -612,12 +616,17 @@ export default function Operadores() {
     return items;
   };
 
-  const openDetailsModal = (c, type) => {
+  const openDetailsModal = useCallback((c, type) => {
     setDetailsType(type);
     setDetailsConductor(c);
     setNewDetailMotivo('');
     setShowDetailsModal(true);
-  };
+  }, []);
+
+  const handleClearKardexSelection = useCallback(() => {
+    setSelectedKardexConductor(null);
+    setSearchTerm('');
+  }, []);
 
   const handleAddDetail = async (e) => {
     e.preventDefault();
@@ -1183,6 +1192,15 @@ export default function Operadores() {
     setPaginaKardex(1);
   }, [searchTerm, filterTipo, filterEstadoServicio, soloBajasKardex, activeTab]);
 
+  // Mantener sincronizado el conductor seleccionado en Kardex Expediente tras ediciones
+  useEffect(() => {
+    if (!selectedKardexConductor?.id) return;
+    const updated = conductores.find((c) => c.id === selectedKardexConductor.id);
+    if (updated) {
+      setSelectedKardexConductor(updated);
+    }
+  }, [conductores]);
+
   const totalPaginasCatalogo = Math.ceil(filteredConductores.length / catalogoPorPagina) || 1;
   const indiceInicioCatalogo = (paginaCatalogo - 1) * catalogoPorPagina;
   const conductoresPaginadosCatalogo = useMemo(() => {
@@ -1298,20 +1316,101 @@ export default function Operadores() {
                 </div>
                 <input
                   type="text"
-                  placeholder="Buscar por nombre, tarjetón o tipo..."
+                  placeholder={
+                    activeTab === 'kardex' && kardexViewMode === 'expediente'
+                      ? 'Buscar conductor por nombre o número de tarjetón...'
+                      : 'Buscar por nombre, tarjetón o tipo...'
+                  }
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onFocus={() => {
+                    if (activeTab === 'kardex' && kardexViewMode === 'expediente') {
+                      setShowKardexSuggestions(true);
+                    }
+                  }}
+                  onBlur={() => {
+                    setTimeout(() => setShowKardexSuggestions(false), 180);
+                  }}
+                  onChange={(e) => {
+                    setSearchTerm(e.target.value);
+                    if (activeTab === 'kardex' && kardexViewMode === 'expediente') {
+                      setShowKardexSuggestions(true);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && activeTab === 'kardex' && kardexViewMode === 'expediente' && searchTerm.trim()) {
+                      e.preventDefault();
+                      const cleanTerm = searchTerm.trim().toLowerCase();
+                      const exactMatch = filteredConductores.find((c) => {
+                        const t = c.tarjeton ? String(c.tarjeton.split('_BAJA_')[0]).toLowerCase() : '';
+                        return t === cleanTerm || t.replace(/^0+/, '') === cleanTerm.replace(/^0+/, '');
+                      });
+                      const chosen = exactMatch || filteredConductores[0];
+                      if (chosen) {
+                        setSelectedKardexConductor(chosen);
+                        setSearchTerm('');
+                        setShowKardexSuggestions(false);
+                      }
+                    }
+                  }}
                   className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 text-slate-800 text-[0.95rem] rounded-full focus:ring-2 focus:ring-[#6b1d33]/20 focus:border-[#6b1d33] focus:bg-white transition-all outline-none placeholder:text-slate-400"
                 />
                 {searchTerm && (
                   <button
-                    onClick={() => setSearchTerm('')}
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setShowKardexSuggestions(false);
+                    }}
                     className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 hover:text-slate-600 transition-colors"
                   >
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                     </svg>
                   </button>
+                )}
+
+                {/* Desplegable de coincidencias en Kardex Modo Expediente */}
+                {activeTab === 'kardex' && kardexViewMode === 'expediente' && showKardexSuggestions && searchTerm.trim() !== '' && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl max-h-72 overflow-y-auto z-50">
+                    {filteredConductores.length > 0 ? (
+                      <ul className="divide-y divide-slate-100 m-0 p-0 list-none">
+                        {filteredConductores.slice(0, 15).map((c) => {
+                          const tarj = c.tarjeton ? String(c.tarjeton.split('_BAJA_')[0]).padStart(4, '0') : '---';
+                          return (
+                            <li
+                              key={c.id}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setSelectedKardexConductor(c);
+                                setSearchTerm('');
+                                setShowKardexSuggestions(false);
+                              }}
+                              className="px-4 py-2.5 hover:bg-rose-50/60 cursor-pointer flex items-center justify-between gap-3 transition-colors"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span className="tarjeton-badge shrink-0">{tarj}</span>
+                                <div className="min-w-0">
+                                  <p className="text-sm font-bold text-slate-800 truncate m-0">{c.nombre}</p>
+                                  <p className="text-xs text-slate-500 m-0">Tipo {c.tipo_tarjeton || 'B'}</p>
+                                </div>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 text-[11px] font-bold rounded-full shrink-0 ${
+                                  c.estatus === 'baja' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'
+                                }`}
+                              >
+                                {c.estatus === 'baja' ? 'Baja' : 'Activo'}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <div className="p-4 text-center text-sm text-slate-500">
+                        No se encontraron conductores con "{searchTerm}"
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -1342,7 +1441,7 @@ export default function Operadores() {
               )}
 
               {activeTab === 'kardex' && (
-                <div className="flex w-full md:w-auto items-center gap-3">
+                <div className="flex w-full md:w-auto items-center justify-between md:justify-end gap-3">
                   <label className={`flex items-center gap-2 cursor-pointer text-sm font-bold px-3 py-2 rounded-lg border shadow-sm transition-all ${
                     soloBajasKardex 
                       ? 'bg-red-50 text-red-800 border-red-300 ring-2 ring-red-200' 
@@ -1356,6 +1455,42 @@ export default function Operadores() {
                     />
                     <span>Solo Operadores en Baja</span>
                   </label>
+
+                  {/* Switch de vista estilo Finder (Tabla / Expediente) */}
+                  <div className="finder-view-switch" role="group" aria-label="Cambiar modo de vista del Kardex">
+                    <button
+                      type="button"
+                      className={`finder-view-btn ${kardexViewMode === 'tabla' ? 'active' : ''}`}
+                      onClick={() => setKardexViewMode('tabla')}
+                      title="Vista Tabla Kardex"
+                      aria-label="Vista Tabla Kardex"
+                      aria-pressed={kardexViewMode === 'tabla'}
+                    >
+                      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                        <circle cx="3.5" cy="5" r="1" fill="currentColor" stroke="none" />
+                        <line x1="7" y1="5" x2="17" y2="5" />
+                        <circle cx="3.5" cy="10" r="1" fill="currentColor" stroke="none" />
+                        <line x1="7" y1="10" x2="17" y2="10" />
+                        <circle cx="3.5" cy="15" r="1" fill="currentColor" stroke="none" />
+                        <line x1="7" y1="15" x2="17" y2="15" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className={`finder-view-btn ${kardexViewMode === 'expediente' ? 'active' : ''}`}
+                      onClick={() => setKardexViewMode('expediente')}
+                      title="Vista Expediente del Conductor"
+                      aria-label="Vista Expediente del Conductor"
+                      aria-pressed={kardexViewMode === 'expediente'}
+                    >
+                      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <rect x="2.5" y="2.5" width="6" height="6" rx="1.4" />
+                        <rect x="11.5" y="2.5" width="6" height="6" rx="1.4" />
+                        <rect x="2.5" y="11.5" width="6" height="6" rx="1.4" />
+                        <rect x="11.5" y="11.5" width="6" height="6" rx="1.4" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1484,6 +1619,14 @@ export default function Operadores() {
           </div>
         </div>
       ) : activeTab === 'kardex' ? (
+          kardexViewMode === 'expediente' ? (
+            <KardexExpedienteT6
+              conductor={selectedKardexConductor}
+              onClearSelection={handleClearKardexSelection}
+              onOpenManageDetails={openDetailsModal}
+              canEdit={canEdit}
+            />
+          ) : (
           <div>
             {/* Controles de Paginación Superior Kardex */}
             {filteredConductores.length > 0 && (
@@ -1698,6 +1841,7 @@ export default function Operadores() {
               </div>
             </div>
           </div>
+          )
         ) : activeTab === 'gestion_faltas' ? (
           <GestionFaltasOperadores conductores={conductores} onRefresh={fetchConductores} getAuthHeaders={getAuthHeaders} initialBusqueda={busquedaFaltas} />
         ) : activeTab === 'itinerario' ? (

@@ -1,0 +1,906 @@
+/* ============================================================
+   KARDEX EXPEDIENTE T6 - VISTA PDF & IMPRESION + FINDER SWITCH
+   ============================================================ */
+
+/* Switch estilo Finder de macOS */
+.finder-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+  flex-shrink: 0;
+}
+
+.finder-view-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 30px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  padding: 0;
+}
+
+.finder-view-btn:hover {
+  color: #1e293b;
+  background-color: rgba(255, 255, 255, 0.7);
+}
+
+.finder-view-btn.active {
+  background-color: #6d0f2e;
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(109, 15, 46, 0.28);
+}
+
+@keyframes kardexFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.kardex-fade-in {
+  animation: kardexFadeIn 0.18s ease-out;
+}
+
+/* Estado vacío antes de buscar/seleccionar un conductor */
+.kardex-empty-prompt {
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 16px;
+  padding: 3.5rem 1.5rem;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.kardex-empty-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fdf2f5 0%, #fce7ee 100%);
+  border: 1px solid #f3c6d4;
+  color: #6d0f2e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Barra superior de acciones en pantalla (fuera del documento impreso) */
+.kardex-screen-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  max-width: 1100px;
+  margin: 0 auto 1rem auto;
+  padding: 0.75rem 1rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.kardex-btn-print {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1.1rem;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, #6d0f2e 0%, #8a163d 100%);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(109, 15, 46, 0.25);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.kardex-btn-print:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 4px 10px rgba(109, 15, 46, 0.32);
+  transform: translateY(-1px);
+}
+
+.kardex-btn-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.kardex-btn-clear:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+/* ============================================================
+   DISTINTIVOS VISUALES: HARDCODEADO vs PARCIAL (SOLO PANTALLA)
+   ============================================================ */
+.kardex-legend-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  max-width: 1100px;
+  margin: 0 auto 0.85rem auto;
+  padding: 0.55rem 1rem;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 12px;
+  font-size: 0.78rem;
+  color: #78350f;
+}
+
+.kardex-badge-hardcoded {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background-color: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #b45309;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  line-height: 1.35;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.kardex-badge-partial {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background-color: #e0f2fe;
+  border: 1px solid #0284c7;
+  color: #0369a1;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  line-height: 1.35;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.kardex-cell-hardcoded {
+  background-color: #fffbeb !important;
+  outline: 1.5px dashed #f59e0b;
+  outline-offset: -2px;
+}
+
+.kardex-block-hardcoded {
+  background-color: #fffbeb !important;
+  border: 1.5px dashed #f59e0b !important;
+  border-radius: 10px;
+}
+
+.kardex-block-partial {
+  background-color: #f0f9ff !important;
+  border: 1.5px dashed #0284c7 !important;
+  border-radius: 10px;
+}
+
+/* ============================================================
+   DOCUMENTO EXPEDIENTE DEL CONDUCTOR (ESTILO EXACTO DEL PDF)
+   ============================================================ */
+.kardex-doc {
+  background: #ffffff;
+  color: #111827;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06);
+  padding: 20px 22px 24px 22px;
+  box-sizing: border-box;
+  overflow: hidden;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.kardex-doc.is-print-mode {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  overflow: visible;
+}
+
+/* Encabezado guinda (SOLO IMPRESION) */
+.kardex-print-header {
+  background-color: #6d0f2e;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 20px;
+  margin-bottom: 10px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.kardex-print-header-logo-left,
+.kardex-print-header-logo-right {
+  height: 42px;
+  width: auto;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.kardex-print-header-center {
+  text-align: center;
+  flex: 1;
+  padding: 0 12px;
+}
+
+.kardex-print-header-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  color: #ffffff;
+  text-transform: uppercase;
+}
+
+.kardex-print-header-subtitle {
+  margin: 3px 0 0 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: #f3e5ea;
+  text-transform: uppercase;
+}
+
+.kardex-doc-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.kardex-doc-body > * {
+  flex-shrink: 0;
+}
+
+.kardex-doc.is-print-mode .kardex-doc-body {
+  padding: 0 12px 8px 12px;
+  gap: 8px;
+}
+
+/* Barra durazno: DATOS GENERALES DEL CONDUCTOR */
+.kardex-banner-peach {
+  background: linear-gradient(180deg, #fce2d3 0%, #f5cbb5 100%);
+  border: 1.5px solid #6d0f2e;
+  border-radius: 10px;
+  padding: 7px 14px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #111827;
+  text-transform: uppercase;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Barra guinda institucional de secciones */
+.kardex-banner-guinda {
+  background-color: #6d0f2e;
+  color: #ffffff;
+  border-radius: 10px;
+  padding: 7px 16px;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-align: center;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.kardex-banner-guinda-3col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 7px 18px;
+}
+
+.kardex-banner-guinda-2col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 18px;
+  text-align: center;
+  padding: 7px 16px;
+}
+
+.kardex-banner-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.kardex-banner-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+  padding: 2px 7px;
+  border-radius: 6px;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.kardex-banner-link:hover {
+  background-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+/* Grid Datos Generales: Foto + Tabla Izq + Tabla Der (100% Safari-safe) */
+.kardex-general-grid {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.kardex-photo-frame {
+  width: 152px;
+  height: 192px;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, #f3f4f6 0%, #e5e7eb 100%);
+  border: 2px solid #d1d5db;
+  border-radius: 14px;
+  padding: 7px;
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.kardex-photo-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.kardex-photo-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  display: block;
+}
+
+.kardex-photo-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  color: #6d0f2e;
+}
+
+.kardex-info-table-wrap {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+}
+
+.kardex-info-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  background: #ffffff;
+}
+
+.kardex-info-table tr {
+  border-bottom: 1px solid #cbd5e1;
+}
+
+.kardex-info-table tr:last-child {
+  border-bottom: none;
+}
+
+.kardex-info-table th {
+  background-color: #6d0f2e;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  text-align: left;
+  padding: 8px 10px;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+  border-right: 1px solid rgba(255, 255, 255, 0.22);
+  word-wrap: break-word;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.kardex-info-table td {
+  background-color: #ffffff;
+  color: #111827;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 12px;
+  vertical-align: middle;
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.kardex-info-table-left th {
+  width: 34%;
+}
+
+.kardex-info-table-right th {
+  width: 56%;
+}
+
+.kardex-info-table-right td {
+  text-align: center;
+  font-weight: 700;
+  padding: 7.5px 10px;
+}
+
+/* Sección de las 3 Donas */
+.kardex-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 4px 6px;
+  align-items: center;
+}
+
+.kardex-chart-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 128px;
+  min-width: 0;
+}
+
+.kardex-chart-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #1f2937;
+  min-width: 110px;
+  max-width: 165px;
+}
+
+.kardex-legend-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  line-height: 1.2;
+}
+
+.kardex-legend-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kardex-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.kardex-hours-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #111827;
+  line-height: 1.3;
+}
+
+/* Seguimiento Administrativo (4 tarjetas) */
+.kardex-admin-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kardex-admin-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-height: 82px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.08);
+  min-width: 0;
+}
+
+.kardex-admin-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #6d0f2e;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.kardex-admin-value {
+  font-size: 14px;
+  font-weight: 800;
+  color: #111827;
+  margin-top: 6px;
+}
+
+.kardex-admin-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.kardex-btn-detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background-color: #6d0f2e;
+  color: #ffffff;
+  border: none;
+  border-radius: 4px;
+  padding: 3.5px 9px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.14s ease, transform 0.14s ease;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.kardex-btn-detail:hover {
+  filter: brightness(1.14);
+  transform: translateY(-0.5px);
+}
+
+/* Tablas inferiores (Últimos Siniestros / Últimas Faltas / Capacitaciones) */
+.kardex-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
+}
+
+.kardex-data-table-wrap {
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.08);
+  min-width: 0;
+}
+
+.kardex-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 11px;
+  color: #111827;
+}
+
+.kardex-data-table thead th {
+  background-color: #e5e7eb;
+  color: #111827;
+  font-weight: 800;
+  text-align: center;
+  padding: 7px 8px;
+  border-bottom: 1px solid #cbd5e1;
+  border-right: 1px solid #d1d5db;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.kardex-data-table thead th:last-child {
+  border-right: none;
+}
+
+.kardex-data-table tbody td {
+  padding: 7px 8px;
+  text-align: center;
+  border-bottom: 1px solid #e5e7eb;
+  border-right: 1px solid #e5e7eb;
+  vertical-align: middle;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.kardex-data-table tbody td:last-child {
+  border-right: none;
+}
+
+.kardex-data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Caja de Restricciones Médicas */
+.kardex-medical-box {
+  background: #ffffff;
+  padding: 12px 16px 8px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 112px;
+  min-width: 0;
+}
+
+.kardex-medical-text {
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #1f2937;
+  line-height: 1.55;
+  margin: auto 0;
+  overflow-wrap: anywhere;
+}
+
+/* Caja de Observaciones Generales */
+.kardex-observations-box {
+  background-color: #f3f4f6;
+  border: 1.5px solid #d1d5db;
+  border-radius: 26px;
+  min-height: 105px;
+  padding: 18px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1f2937;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  box-shadow: inset 0 2px 6px rgba(15, 23, 42, 0.06);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* Pie de página guinda (SOLO IMPRESION) */
+.kardex-print-footer {
+  background-color: #6d0f2e;
+  color: #ffffff;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 7px 14px;
+  margin-top: 8px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* En modo impresión (o dentro del portal de impresión), ocultar cualquier control interactivo */
+.kardex-doc.is-print-mode .kardex-no-print {
+  display: none !important;
+}
+
+/* Responsivo en pantalla chica */
+@media (max-width: 960px) {
+  .kardex-doc:not(.is-print-mode) .kardex-general-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .kardex-doc:not(.is-print-mode) .kardex-photo-frame {
+    margin: 0 auto;
+  }
+
+  .kardex-doc:not(.is-print-mode) .kardex-charts-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .kardex-doc:not(.is-print-mode) .kardex-banner-guinda-3col {
+    grid-template-columns: 1fr;
+    gap: 4px;
+    text-align: center;
+  }
+
+  .kardex-doc:not(.is-print-mode) .kardex-admin-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kardex-doc:not(.is-print-mode) .kardex-two-col,
+  .kardex-doc:not(.is-print-mode) .kardex-banner-guinda-2col {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
+/* ============================================================
+   ESTILOS DE IMPRESION (UNA SOLA HOJA CARTA VERTICAL)
+   ============================================================ */
+@media print {
+  .kardex-no-print {
+    display: none !important;
+  }
+
+  .kardex-doc.is-print-mode .kardex-print-header {
+    padding: 8px 16px;
+    margin-bottom: 6px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-print-header-logo-left,
+  .kardex-doc.is-print-mode .kardex-print-header-logo-right {
+    height: 36px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-print-header-title {
+    font-size: 18px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-print-header-subtitle {
+    font-size: 9.5px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-banner-peach,
+  .kardex-doc.is-print-mode .kardex-banner-guinda {
+    padding: 4px 12px;
+    font-size: 11px;
+    border-radius: 8px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-general-grid {
+    grid-template-columns: 122px minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-photo-frame {
+    width: 122px;
+    height: 152px;
+    padding: 5px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-info-table th {
+    font-size: 8.6px;
+    padding: 5px 8px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-info-table td {
+    font-size: 10.5px;
+    padding: 5px 8px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-charts-grid {
+    padding: 2px 4px;
+    gap: 6px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-chart-card {
+    min-height: 104px;
+    gap: 8px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-chart-legend,
+  .kardex-doc.is-print-mode .kardex-hours-meta {
+    font-size: 9.6px;
+    gap: 3px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-admin-grid {
+    gap: 8px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-admin-card {
+    min-height: 54px;
+    padding: 7px 10px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-admin-label {
+    font-size: 9px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-admin-value {
+    font-size: 12px;
+    margin-top: 4px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-data-table {
+    font-size: 9.6px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-data-table thead th,
+  .kardex-doc.is-print-mode .kardex-data-table tbody td {
+    padding: 4.5px 6px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-medical-box {
+    min-height: 80px;
+    padding: 8px 12px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-medical-text {
+    font-size: 9.8px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-observations-box {
+    min-height: 80px;
+    padding: 12px 18px;
+    border-radius: 20px;
+    font-size: 10.5px;
+  }
+
+  .kardex-doc.is-print-mode .kardex-print-footer {
+    margin-top: 6px;
+    padding: 5px 12px;
+    font-size: 9px;
+  }
+}
