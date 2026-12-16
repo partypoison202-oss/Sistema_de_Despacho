@@ -414,6 +414,9 @@ export default function Operadores() {
   const [ref2Nombre, setRef2Nombre] = useState('');
   const [ref2Telefono, setRef2Telefono] = useState('');
   const [fechaIngreso, setFechaIngreso] = useState('');
+  const [fechaContrato, setFechaContrato] = useState('');
+  const [numeroEmpleado, setNumeroEmpleado] = useState('');
+  const [validacionRhDaf, setValidacionRhDaf] = useState(false);
   const [foto, setFoto] = useState(null);
   const [qrFile, setQrFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -475,6 +478,24 @@ export default function Operadores() {
     }
   };
 
+  const handleNumeroEmpleadoChange = (e) => {
+    const val = e.target.value.toUpperCase();
+    const filtered = val.replace(/[^A-Z0-9-]/g, '');
+    if (filtered.length <= 50) {
+      setNumeroEmpleado(filtered);
+    }
+  };
+
+  const formatFechaCorta = (fechaStr) => {
+    if (!fechaStr) return '';
+    const raw = String(fechaStr).substring(0, 10);
+    const partes = raw.split('-');
+    if (partes.length === 3 && partes[0].length === 4) {
+      return `${partes[2]}/${partes[1]}/${partes[0]}`;
+    }
+    return raw;
+  };
+
   const parseRef = (refStr) => {
     if (!refStr) return ['', ''];
     const parts = refStr.split(' - ');
@@ -525,6 +546,9 @@ export default function Operadores() {
           // Para reingreso: la fecha a mostrar debe ser la nueva fecha de reingreso (por defecto hoy)
           // La primera fecha original queda guardada intacta en el expediente del operador
           setFechaIngreso(new Date().toISOString().split('T')[0]);
+          if (c.fecha_contrato) setFechaContrato(String(c.fecha_contrato).substring(0, 10));
+          if (c.numero_empleado) setNumeroEmpleado(String(c.numero_empleado).toUpperCase());
+          setValidacionRhDaf(Boolean(c.validacion_rh_daf));
           if (c.referencia_1) {
             const [r1n, r1t] = parseRef(c.referencia_1);
             setRef1Nombre(r1n ? r1n.toUpperCase() : '');
@@ -782,6 +806,9 @@ export default function Operadores() {
     setRef2Nombre('');
     setRef2Telefono('');
     setFechaIngreso('');
+    setFechaContrato('');
+    setNumeroEmpleado('');
+    setValidacionRhDaf(false);
     setShowAddModal(true);
   };
 
@@ -845,6 +872,9 @@ export default function Operadores() {
       } else if (fechaIngreso) {
         payload.fecha_ingreso = fechaIngreso;
       }
+      if (fechaContrato) payload.fecha_contrato = fechaContrato;
+      if (numeroEmpleado.trim()) payload.numero_empleado = numeroEmpleado.trim().toUpperCase();
+      payload.validacion_rh_daf = Boolean(validacionRhDaf);
 
       const res = await fetch(`${API_BASE}/api/conductores`, {
         method: 'POST',
@@ -937,6 +967,9 @@ export default function Operadores() {
     setRef2Nombre(r2n ? r2n.toUpperCase() : '');
     setRef2Telefono(r2t);
     setFechaIngreso(c.fecha_ingreso || '');
+    setFechaContrato(c.fecha_contrato ? String(c.fecha_contrato).substring(0, 10) : '');
+    setNumeroEmpleado(c.numero_empleado ? String(c.numero_empleado).toUpperCase() : '');
+    setValidacionRhDaf(Boolean(c.validacion_rh_daf));
     setFoto(null);
     setQrFile(null);
     setShowEditModal(true);
@@ -996,6 +1029,9 @@ export default function Operadores() {
       const ref2 = [ref2Nombre.trim().toUpperCase(), ref2Telefono.trim()].filter(Boolean).join(' - ');
       if (ref2) payload.referencia_2 = ref2;
       if (fechaIngreso) payload.fecha_ingreso = fechaIngreso;
+      payload.fecha_contrato = fechaContrato || null;
+      payload.numero_empleado = numeroEmpleado.trim().toUpperCase() || null;
+      payload.validacion_rh_daf = Boolean(validacionRhDaf);
 
       const res = await fetch(`${API_BASE}/api/conductores/${selectedConductor.id}`, {
         method: 'PUT',
@@ -1170,6 +1206,7 @@ export default function Operadores() {
       return (
         (c.nombre && c.nombre.toLowerCase().includes(term)) ||
         (c.tarjeton && c.tarjeton.toLowerCase().includes(term)) ||
+        (c.numero_empleado && String(c.numero_empleado).toLowerCase().includes(term)) ||
         (c.tipo_tarjeton && c.tipo_tarjeton.toLowerCase().includes(term))
       );
     }).sort((a, b) => {
@@ -1298,7 +1335,7 @@ export default function Operadores() {
                 </div>
                 <input
                   type="text"
-                  placeholder="Buscar por nombre, tarjetón o tipo..."
+                  placeholder="Buscar por nombre, tarjetón, no. empleado o tipo..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 text-slate-800 text-[0.95rem] rounded-full focus:ring-2 focus:ring-[#6b1d33]/20 focus:border-[#6b1d33] focus:bg-white transition-all outline-none placeholder:text-slate-400"
@@ -1412,9 +1449,11 @@ export default function Operadores() {
                 <table className="operadores-table">
                   <thead>
                     <tr>
-                      <th style={{ width: '130px' }}># Tarjetón</th>
+                      <th style={{ width: '120px' }}># Tarjetón</th>
+                      <th style={{ width: '140px' }}>No. Empleado</th>
                       <th>Nombre Completo del Operador</th>
-                      <th style={{ width: '140px' }}>Tipo Tarjetón</th>
+                      <th style={{ width: '130px' }}>Tipo Tarjetón</th>
+                      <th style={{ width: '190px' }}>Contrato / RH DAF</th>
                       <th style={{ width: '160px' }}>Estado Servicio</th>
                       <th style={{ textAlign: 'center', width: '220px' }}>Acciones</th>
                     </tr>
@@ -1422,7 +1461,7 @@ export default function Operadores() {
                   <tbody>
                     {conductoresPaginadosCatalogo.length === 0 ? (
                       <tr>
-                        <td colSpan="5" className="empty-table-cell">
+                        <td colSpan="7" className="empty-table-cell">
                           No se encontraron T6 registrados.
                         </td>
                       </tr>
@@ -1432,11 +1471,58 @@ export default function Operadores() {
                         <td>
                           <span className="tarjeton-badge">{c.tarjeton ? String(c.tarjeton.split('_BAJA_')[0]).padStart(4, '0') : ''}</span>
                         </td>
+                        <td>
+                          {c.numero_empleado ? (
+                            <span style={{
+                              display: 'inline-block',
+                              fontFamily: 'monospace',
+                              fontWeight: '700',
+                              fontSize: '0.82rem',
+                              color: '#334155',
+                              backgroundColor: '#f1f5f9',
+                              border: '1px solid #cbd5e1',
+                              padding: '0.2rem 0.5rem',
+                              borderRadius: '0.375rem'
+                            }}>
+                              {c.numero_empleado}
+                            </span>
+                          ) : (
+                            <span style={{ color: '#94a3b8', fontSize: '0.8rem', fontStyle: 'italic' }}>Sin asignar</span>
+                          )}
+                        </td>
                         <td className="conductor-nombre">{c.nombre}</td>
                         <td>
                           <span className="tipo-badge">
                             TIPO {c.tipo_tarjeton || 'B'}
                           </span>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', alignItems: 'flex-start' }}>
+                            <span style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '0.18rem 0.55rem',
+                              borderRadius: '9999px',
+                              fontSize: '0.72rem',
+                              fontWeight: '700',
+                              textTransform: 'uppercase',
+                              backgroundColor: c.validacion_rh_daf ? '#dcfce7' : '#f1f5f9',
+                              color: c.validacion_rh_daf ? '#166534' : '#64748b',
+                              border: `1px solid ${c.validacion_rh_daf ? '#86efac' : '#cbd5e1'}`
+                            }}>
+                              {c.validacion_rh_daf ? '✓ Validado RH/DAF' : 'Pendiente RH/DAF'}
+                            </span>
+                            {c.fecha_contrato ? (
+                              <span style={{ fontSize: '0.74rem', color: '#475569', fontWeight: '500' }}>
+                                Contrato: {formatFechaCorta(c.fecha_contrato)}
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontStyle: 'italic' }}>
+                                Sin fecha contrato
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td>
                           <StatusDropdown
@@ -1519,7 +1605,7 @@ export default function Operadores() {
 
             <div className="operadores-table-card">
               <div className="table-responsive" style={{ overflowX: 'auto' }}>
-                <table className="operadores-table kardex-table" style={{ minWidth: '3500px', tableLayout: 'fixed' }}>
+                <table className="operadores-table kardex-table" style={{ minWidth: '4050px', tableLayout: 'fixed' }}>
                   <thead>
                     <tr>
                       <th style={{ width: '110px' }}>Tarjetón</th>
@@ -1527,6 +1613,9 @@ export default function Operadores() {
                       <th style={{ width: '280px' }}>Nombre completo</th>
                       <th style={{ width: '90px', textAlign: 'center' }}>Edad</th>
                       <th style={{ width: '130px' }}>Estatus</th>
+                      <th style={{ width: '160px' }}>No. Empleado</th>
+                      <th style={{ width: '200px' }}>Fecha de Contrato</th>
+                      <th style={{ width: '185px', textAlign: 'center' }}>Validación RH / DAF</th>
                       <th style={{ width: '210px' }}>Última capacitación</th>
                       <th style={{ width: '210px' }}>Próxima capacitación</th>
                       <th style={{ width: '200px', textAlign: 'center' }}>Accidentes y Siniestros</th>
@@ -1544,7 +1633,7 @@ export default function Operadores() {
                   <tbody>
                     {conductoresPaginadosKardex.length === 0 ? (
                       <tr>
-                        <td colSpan="17" className="empty-table-cell">
+                        <td colSpan="20" className="empty-table-cell">
                           {soloBajasKardex ? 'No se encontraron T6 dados de baja.' : 'No se encontraron T6 registrados.'}
                         </td>
                       </tr>
@@ -1572,6 +1661,44 @@ export default function Operadores() {
                             }}>
                               {c.estatus === 'baja' ? 'Baja' : 'Activo'}
                             </span>
+                          </td>
+                          <td>
+                            <span style={{ padding: '0.4rem', display: 'inline-block', color: c.numero_empleado ? '#334155' : '#aaa', fontStyle: c.numero_empleado ? 'normal' : 'italic', fontWeight: c.numero_empleado ? 600 : 400 }}>
+                              {c.numero_empleado || 'Sin asignar'}
+                            </span>
+                          </td>
+                          <td>
+                            <span style={{ padding: '0.4rem', display: 'inline-block', color: c.fecha_contrato ? '#334155' : '#aaa', fontStyle: c.fecha_contrato ? 'normal' : 'italic', fontWeight: c.fecha_contrato ? 600 : 400 }}>
+                              {c.fecha_contrato ? formatFechaCorta(c.fecha_contrato) : 'Sin fecha'}
+                            </span>
+                          </td>
+                          <td className="text-center">
+                            <label
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '0.28rem 0.65rem',
+                                borderRadius: '9999px',
+                                fontSize: '0.75rem',
+                                fontWeight: '700',
+                                cursor: 'default',
+                                backgroundColor: c.validacion_rh_daf ? '#dcfce7' : '#f1f5f9',
+                                color: c.validacion_rh_daf ? '#166534' : '#64748b',
+                                border: `1px solid ${c.validacion_rh_daf ? '#86efac' : '#cbd5e1'}`,
+                                userSelect: 'none'
+                              }}
+                              title="Validación de contratación por RH / DAF"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={Boolean(c.validacion_rh_daf)}
+                                disabled
+                                readOnly
+                                style={{ width: '15px', height: '15px', accentColor: '#059669', cursor: 'default' }}
+                              />
+                              <span>{c.validacion_rh_daf ? 'Validado' : 'Pendiente'}</span>
+                            </label>
                           </td>
                           <td>
                             <div style={{ width: '100%', minWidth: '160px' }}>
@@ -2011,6 +2138,72 @@ export default function Operadores() {
                 </div>
               </div>
 
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Contratación y Validación (RH / DAF)</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.85rem' }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label htmlFor="add-numero-empleado" className="form-label">Número de Empleado</label>
+                  <input
+                    id="add-numero-empleado"
+                    type="text"
+                    className="modal-input"
+                    style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }}
+                    value={numeroEmpleado}
+                    onChange={handleNumeroEmpleadoChange}
+                    placeholder="Ej. 001234"
+                    maxLength={50}
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Fecha de Contrato</label>
+                  <AppleDatePicker value={fechaContrato} onChange={setFechaContrato} disableFuture={false} disablePast={false} />
+                </div>
+              </div>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  padding: '0.75rem 1rem',
+                  borderRadius: '8px',
+                  border: `1.5px solid ${validacionRhDaf ? '#10b981' : '#d1d5db'}`,
+                  backgroundColor: validacionRhDaf ? '#ecfdf5' : '#f9fafb',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  marginBottom: '1rem',
+                  userSelect: 'none'
+                }}
+              >
+                <input
+                  id="add-validacion-rh-daf"
+                  type="checkbox"
+                  checked={validacionRhDaf}
+                  onChange={(e) => setValidacionRhDaf(e.target.checked)}
+                  style={{ width: '18px', height: '18px', accentColor: '#059669', cursor: 'pointer', flexShrink: 0 }}
+                />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: '700', fontSize: '0.9rem', color: validacionRhDaf ? '#065f46' : '#1f2937' }}>
+                    Validación de RH / DAF (Contratado)
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: validacionRhDaf ? '#047857' : '#6b7280', marginTop: '2px' }}>
+                    {validacionRhDaf
+                      ? 'Validado: el operador cuenta con confirmación de contratación por RH / DAF.'
+                      : 'Marca esta casilla si el operador ya está contratado y validado por RH / DAF.'}
+                  </div>
+                </div>
+                <span style={{
+                  fontSize: '0.72rem',
+                  fontWeight: '700',
+                  textTransform: 'uppercase',
+                  padding: '0.2rem 0.55rem',
+                  borderRadius: '9999px',
+                  backgroundColor: validacionRhDaf ? '#d1fae5' : '#e5e7eb',
+                  color: validacionRhDaf ? '#065f46' : '#4b5563',
+                  whiteSpace: 'nowrap'
+                }}>
+                  {validacionRhDaf ? 'Validado' : 'Pendiente'}
+                </span>
+              </label>
+
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.5rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">Ref. 1 - Nombre</label>
@@ -2317,6 +2510,72 @@ export default function Operadores() {
                   <AppleDatePicker value={vigenciaLicencia} onChange={setVigenciaLicencia} disableFuture={false} disablePast={false} />
                 </div>
               </div>
+
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Contratación y Validación (RH / DAF)</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.85rem' }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label htmlFor="edit-numero-empleado" className="form-label">Número de Empleado</label>
+                  <input
+                    id="edit-numero-empleado"
+                    type="text"
+                    className="modal-input"
+                    style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }}
+                    value={numeroEmpleado}
+                    onChange={handleNumeroEmpleadoChange}
+                    placeholder="Ej. 001234"
+                    maxLength={50}
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Fecha de Contrato</label>
+                  <AppleDatePicker value={fechaContrato} onChange={setFechaContrato} disableFuture={false} disablePast={false} />
+                </div>
+              </div>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  padding: '0.75rem 1rem',
+                  borderRadius: '8px',
+                  border: `1.5px solid ${validacionRhDaf ? '#10b981' : '#d1d5db'}`,
+                  backgroundColor: validacionRhDaf ? '#ecfdf5' : '#f9fafb',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  marginBottom: '1rem',
+                  userSelect: 'none'
+                }}
+              >
+                <input
+                  id="edit-validacion-rh-daf"
+                  type="checkbox"
+                  checked={validacionRhDaf}
+                  onChange={(e) => setValidacionRhDaf(e.target.checked)}
+                  style={{ width: '18px', height: '18px', accentColor: '#059669', cursor: 'pointer', flexShrink: 0 }}
+                />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: '700', fontSize: '0.9rem', color: validacionRhDaf ? '#065f46' : '#1f2937' }}>
+                    Validación de RH / DAF (Contratado)
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: validacionRhDaf ? '#047857' : '#6b7280', marginTop: '2px' }}>
+                    {validacionRhDaf
+                      ? 'Validado: el operador cuenta con confirmación de contratación por RH / DAF.'
+                      : 'Marca esta casilla si el operador ya está contratado y validado por RH / DAF.'}
+                  </div>
+                </div>
+                <span style={{
+                  fontSize: '0.72rem',
+                  fontWeight: '700',
+                  textTransform: 'uppercase',
+                  padding: '0.2rem 0.55rem',
+                  borderRadius: '9999px',
+                  backgroundColor: validacionRhDaf ? '#d1fae5' : '#e5e7eb',
+                  color: validacionRhDaf ? '#065f46' : '#4b5563',
+                  whiteSpace: 'nowrap'
+                }}>
+                  {validacionRhDaf ? 'Validado' : 'Pendiente'}
+                </span>
+              </label>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.5rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
