@@ -31,7 +31,8 @@ export default function GeneracionGafete({ conductores }) {
     const term = (searchTerm || '').toLowerCase();
     return (
       (c.nombre && c.nombre.toLowerCase().includes(term)) ||
-      (c.tarjeton && c.tarjeton.toLowerCase().includes(term))
+      (c.tarjeton && c.tarjeton.toLowerCase().includes(term)) ||
+      (c.numero_empleado && String(c.numero_empleado).toLowerCase().includes(term))
     );
   }).slice(0, 10);
 

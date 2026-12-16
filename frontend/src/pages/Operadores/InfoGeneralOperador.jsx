@@ -273,29 +273,45 @@ const PrintableTemplate = ({ conductor, sitmahOrangeUrl }) => {
                 <h2 className="text-base font-bold text-gray-900 truncate tracking-tight uppercase leading-snug">
                   {conductor.nombre}
                 </h2>
-                <div className="flex items-center gap-2 mt-0.5 text-xs text-gray-600">
+                <div className="flex items-center gap-2 mt-0.5 text-xs text-gray-600 flex-wrap">
                   <span><strong className="text-gray-700">Tarjetón:</strong> {conductor.tarjeton ? conductor.tarjeton.split('_BAJA_')[0] : '---'}</span>
+                  <span className="text-gray-300">|</span>
+                  <span><strong className="text-gray-700">No. Empleado:</strong> {conductor.numero_empleado || 'No registrado'}</span>
                 </div>
               </div>
             </div>
 
-            {/* Lado Derecho: Estatus + Vigencia Licencia */}
+            {/* Lado Derecho: Estatus + Validación RH/DAF + Vigencia Licencia */}
             <div className="flex flex-col items-end justify-center gap-1 shrink-0">
-              <span 
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                  conductor.estatus === 'activo' 
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                    : (conductor.estatus === '---' 
-                        ? 'bg-gray-100 text-gray-500 border border-gray-200' 
-                        : 'bg-rose-50 text-rose-800 border border-rose-200')
-                }`}
-                style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full mr-1.5 ${
-                  conductor.estatus === 'activo' ? 'bg-emerald-500' : (conductor.estatus === '---' ? 'bg-gray-400' : 'bg-rose-500')
-                }`}></span>
-                {conductor.estatus === 'activo' ? 'ACTIVO' : (conductor.estatus === '---' ? 'SIN DATOS' : 'BAJA')}
-              </span>
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <span 
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                    conductor.estatus === 'activo' 
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
+                      : (conductor.estatus === '---' 
+                          ? 'bg-gray-100 text-gray-500 border border-gray-200' 
+                          : 'bg-rose-50 text-rose-800 border border-rose-200')
+                  }`}
+                  style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full mr-1.5 ${
+                    conductor.estatus === 'activo' ? 'bg-emerald-500' : (conductor.estatus === '---' ? 'bg-gray-400' : 'bg-rose-500')
+                  }`}></span>
+                  {conductor.estatus === 'activo' ? 'ACTIVO' : (conductor.estatus === '---' ? 'SIN DATOS' : 'BAJA')}
+                </span>
+                {conductor.estatus !== '---' && (
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wide border ${
+                      conductor.validacion_rh_daf
+                        ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                        : 'bg-gray-100 text-gray-600 border-gray-300'
+                    }`}
+                    style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+                  >
+                    {conductor.validacion_rh_daf ? '✓ RH/DAF Validado' : 'RH/DAF Pendiente'}
+                  </span>
+                )}
+              </div>
               <div className="text-[10.5px] text-gray-500 text-right">
                 <span className="font-semibold text-gray-600">Vigencia Licencia: </span>
                 <span className="font-medium text-gray-800">
@@ -356,7 +372,7 @@ const PrintableTemplate = ({ conductor, sitmahOrangeUrl }) => {
             </h3>
             <div className="space-y-2.5 my-auto">
               <div 
-                className="bg-gray-50 p-2.5 rounded-lg border border-gray-100 flex items-center justify-between"
+                className="bg-gray-50 p-2 rounded-lg border border-gray-100 flex items-center justify-between"
                 style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
               >
                 <div>
@@ -366,6 +382,19 @@ const PrintableTemplate = ({ conductor, sitmahOrangeUrl }) => {
                   </span>
                 </div>
                 <svg className="w-5 h-5 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              </div>
+
+              <div 
+                className="bg-gray-50 p-2 rounded-lg border border-gray-100 flex items-center justify-between"
+                style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+              >
+                <div>
+                  <span className="text-gray-500 text-[9.5px] uppercase tracking-wider font-bold block">Fecha de Contrato</span>
+                  <span className="text-gray-900 font-bold text-sm mt-0.5 block">
+                    {conductor.fecha_contrato ? formatearFechaDetalle(conductor.fecha_contrato) : 'No registrada'}
+                  </span>
+                </div>
+                <svg className="w-5 h-5 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
               </div>
 
               {conductor.fecha_reingreso && (
@@ -809,7 +838,8 @@ export default function InfoGeneralOperador({ conductores }) {
     const lower = searchTerm.toLowerCase();
     return conductores.filter(c => 
       String(c.nombre || '').toLowerCase().includes(lower) ||
-      String(c.tarjeton || '').toLowerCase().includes(lower)
+      String(c.tarjeton || '').toLowerCase().includes(lower) ||
+      String(c.numero_empleado || '').toLowerCase().includes(lower)
     );
   }, [conductores, searchTerm]);
 
@@ -836,7 +866,7 @@ export default function InfoGeneralOperador({ conductores }) {
     nombre: '------------------------', id: '---', tarjeton: '---', estatus: '---', tipo_tarjeton: '---',
     vigencia_licencia: null, sexo: '---', fecha_nacimiento: null,
     telefono: '---', referencia_1: '---', referencia_2: '---',
-    fecha_ingreso: null, fecha_reingreso: null, amonestaciones_detalle: [], reconocimientos_detalle: [],
+    fecha_ingreso: null, fecha_reingreso: null, fecha_contrato: null, numero_empleado: null, validacion_rh_daf: false, amonestaciones_detalle: [], reconocimientos_detalle: [],
     accidentes_siniestros: 0, faltas: 0, retardos: 0, amonestaciones: 0,
     reconocimientos: 0, permutas: 0, permisos: 0, condicionamientos_medicos: '---',
     condicionamientos_juridicos: '---', evaluacion: '---', observaciones: '---',
@@ -934,7 +964,7 @@ export default function InfoGeneralOperador({ conductores }) {
               <input
                 type="text"
                 className="block w-full pl-10 pr-3 py-2.5 border border-gray-300 rounded-lg leading-5 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#65002D]/20 focus:border-[#65002D] text-sm transition-all"
-                placeholder="Buscar por Nombre o Tarjetón..."
+                placeholder="Buscar por Nombre, Tarjetón o No. Empleado..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -952,7 +982,10 @@ export default function InfoGeneralOperador({ conductores }) {
                         >
                           <div>
                             <p className="text-sm font-bold text-gray-900">{c.nombre}</p>
-                            <p className="text-xs text-gray-500">Tarjetón: {c.tarjeton ? c.tarjeton.split('_BAJA_')[0] : '---'}</p>
+                            <p className="text-xs text-gray-500">
+                              Tarjetón: {c.tarjeton ? c.tarjeton.split('_BAJA_')[0] : '---'}
+                              {c.numero_empleado ? ` · No. Empleado: ${c.numero_empleado}` : ''}
+                            </p>
                           </div>
                           <span className={`px-2 py-0.5 text-xs font-semibold rounded-full ${c.estatus === 'activo' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
                             {c.estatus === 'activo' ? 'Activo' : 'Baja'}
@@ -1013,24 +1046,37 @@ export default function InfoGeneralOperador({ conductores }) {
                 </h2>
                 <div className="flex items-center gap-2 mt-1 text-xs text-gray-600 flex-wrap">
                   <span><strong className="text-gray-700">Tarjetón:</strong> {displayConductor.tarjeton ? displayConductor.tarjeton.split('_BAJA_')[0] : '---'}</span>
+                  <span className="text-gray-300">|</span>
+                  <span><strong className="text-gray-700">No. Empleado:</strong> {displayConductor.numero_empleado || 'No registrado'}</span>
                 </div>
               </div>
             </div>
 
-            {/* Lado Derecho: Estatus + Vigencia Licencia */}
+            {/* Lado Derecho: Estatus + Validación RH/DAF + Vigencia Licencia */}
             <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-100">
-              <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
-                displayConductor.estatus === 'activo' 
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                  : (displayConductor.estatus === '---' 
-                      ? 'bg-gray-100 text-gray-500 border border-gray-200' 
-                      : 'bg-rose-50 text-rose-800 border border-rose-200')
-              }`}>
-                <span className={`h-1.5 w-1.5 rounded-full mr-1.5 ${
-                  displayConductor.estatus === 'activo' ? 'bg-emerald-500' : (displayConductor.estatus === '---' ? 'bg-gray-400' : 'bg-rose-500')
-                }`}></span>
-                {displayConductor.estatus === 'activo' ? 'ACTIVO' : (displayConductor.estatus === '---' ? 'SIN DATOS' : 'BAJA')}
-              </span>
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
+                  displayConductor.estatus === 'activo' 
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
+                    : (displayConductor.estatus === '---' 
+                        ? 'bg-gray-100 text-gray-500 border border-gray-200' 
+                        : 'bg-rose-50 text-rose-800 border border-rose-200')
+                }`}>
+                  <span className={`h-1.5 w-1.5 rounded-full mr-1.5 ${
+                    displayConductor.estatus === 'activo' ? 'bg-emerald-500' : (displayConductor.estatus === '---' ? 'bg-gray-400' : 'bg-rose-500')
+                  }`}></span>
+                  {displayConductor.estatus === 'activo' ? 'ACTIVO' : (displayConductor.estatus === '---' ? 'SIN DATOS' : 'BAJA')}
+                </span>
+                {displayConductor.estatus !== '---' && (
+                  <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wide border ${
+                    displayConductor.validacion_rh_daf
+                      ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                      : 'bg-slate-100 text-slate-600 border-slate-300'
+                  }`}>
+                    {displayConductor.validacion_rh_daf ? '✓ Contratado (RH / DAF)' : 'Pendiente RH / DAF'}
+                  </span>
+                )}
+              </div>
               <div className="text-[11px] text-gray-500 text-right">
                 <span className="font-semibold text-gray-600">Vigencia Licencia: </span>
                 <span className="font-medium text-gray-800">
@@ -1092,6 +1138,16 @@ export default function InfoGeneralOperador({ conductores }) {
                   </span>
                 </div>
                 <svg className="w-6 h-6 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              </div>
+
+              <div className="bg-gray-50 p-3 rounded-lg border border-gray-100 flex items-center justify-between">
+                <div>
+                  <span className="text-gray-500 text-[10px] uppercase tracking-wider font-bold block">Fecha de Contrato</span>
+                  <span className="text-gray-900 font-bold text-base mt-0.5 block">
+                    {displayConductor.fecha_contrato ? formatearFechaDetalle(displayConductor.fecha_contrato) : 'No registrada'}
+                  </span>
+                </div>
+                <svg className="w-6 h-6 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
               </div>
 
               {displayConductor.fecha_reingreso && (
