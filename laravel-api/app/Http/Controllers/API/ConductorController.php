@@ -93,6 +93,21 @@ class ConductorController extends Controller
                         $table->date('fecha_reingreso')->nullable()->after('fecha_ingreso');
                     });
                 }
+                if (!Schema::hasColumn('conductores', 'fecha_contrato')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->date('fecha_contrato')->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'numero_empleado')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->string('numero_empleado', 50)->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'validacion_rh_daf')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->boolean('validacion_rh_daf')->default(false);
+                    });
+                }
             }
             \Illuminate\Support\Facades\Cache::put('conductores_cols_verified_v2', true, 86400);
         } catch (\Throwable $e) {
@@ -253,6 +268,7 @@ class ConductorController extends Controller
                     'amonestaciones', 'reconocimientos', 'condicionamientos_juridicos', 'condicionamientos_medicos',
                     'permutas', 'permisos', 'evaluacion', 'observaciones', 'numero_licencia', 'vigencia_licencia', 'sexo',
                     'fecha_nacimiento', 'telefono', 'referencia_1', 'referencia_2', 'fecha_ingreso', 'fecha_reingreso',
+                    'fecha_contrato', 'numero_empleado', 'validacion_rh_daf',
                     'amonestaciones_detalle', 'reconocimientos_detalle', 'permisos_detalle', 'permutas_detalle',
                     'accidentes_siniestros_detalle', 'faltas_detalle', 'retardos_detalle', 'descansos_detalle',
                     'vacaciones_detalle', 'incapacidades_detalle', 'created_at', 'updated_at',
@@ -557,6 +573,9 @@ class ConductorController extends Controller
                     'fecha_nacimiento' => $conductor->fecha_nacimiento,
                     'fecha_ingreso' => $conductor->fecha_ingreso,
                     'fecha_reingreso' => $conductor->fecha_reingreso,
+                    'fecha_contrato' => $conductor->fecha_contrato,
+                    'numero_empleado' => $conductor->numero_empleado ? mb_strtoupper((string)$conductor->numero_empleado, 'UTF-8') : null,
+                    'validacion_rh_daf' => (bool) ($conductor->validacion_rh_daf ?? false),
                     'referencia_1' => $conductor->referencia_1 ? mb_strtoupper((string)$conductor->referencia_1, 'UTF-8') : null,
                     'referencia_2' => $conductor->referencia_2 ? mb_strtoupper((string)$conductor->referencia_2, 'UTF-8') : null,
                 ],
@@ -593,6 +612,9 @@ class ConductorController extends Controller
             'vigencia_licencia' => 'nullable|date',
             'vencimiento_licencia' => 'nullable|date',
             'numero_licencia' => 'nullable|string|max:50',
+            'fecha_contrato' => 'nullable|date',
+            'numero_empleado' => 'nullable|string|max:50',
+            'validacion_rh_daf' => 'nullable|boolean',
             'telefono' => 'nullable|string|digits:10',
             'sexo' => 'required|string|in:Masculino,Femenino'
         ]);
@@ -606,6 +628,9 @@ class ConductorController extends Controller
         $vigenciaLicencia = $request->vigencia_licencia ?? $request->vencimiento_licencia ?? null;
         $expedicionTarjeton = $request->expedicion_tarjeton ?: null;
         $vencimientoTarjeton = $request->vencimiento_tarjeton ?: null;
+        $fechaContrato = $request->fecha_contrato ?: null;
+        $numeroEmpleado = $request->filled('numero_empleado') ? mb_strtoupper(trim((string) $request->numero_empleado), 'UTF-8') : null;
+        $validacionRhDaf = $request->has('validacion_rh_daf') ? $request->boolean('validacion_rh_daf') : false;
 
         if (!empty($tarjetonInput)) {
             // Normalizar a mínimo 4 dígitos si es puramente numérico
@@ -643,6 +668,9 @@ class ConductorController extends Controller
                 $conductor->telefono = $request->telefono ?? $conductor->telefono;
                 $conductor->referencia_1 = $ref1 ?? $conductor->referencia_1;
                 $conductor->referencia_2 = $ref2 ?? $conductor->referencia_2;
+                $conductor->fecha_contrato = $fechaContrato ?? $conductor->fecha_contrato;
+                $conductor->numero_empleado = $numeroEmpleado ?? $conductor->numero_empleado;
+                $conductor->validacion_rh_daf = $request->has('validacion_rh_daf') ? $validacionRhDaf : (bool) ($conductor->validacion_rh_daf ?? false);
                 
                 // Conservar la fecha de ingreso original y registrar la nueva fecha como fecha de reingreso
                 if (empty($conductor->fecha_ingreso)) {
@@ -734,6 +762,9 @@ class ConductorController extends Controller
             'referencia_1' => $ref1,
             'referencia_2' => $ref2,
             'fecha_ingreso' => $request->fecha_ingreso ?? null,
+            'fecha_contrato' => $fechaContrato,
+            'numero_empleado' => $numeroEmpleado,
+            'validacion_rh_daf' => $validacionRhDaf,
             'amonestaciones_detalle' => [],
             'reconocimientos_detalle' => [],
             'condicionamientos_medicos' => null,
@@ -791,6 +822,9 @@ class ConductorController extends Controller
             'referencia_2' => 'sometimes|nullable|string|max:200',
             'fecha_ingreso' => 'sometimes|nullable|date',
             'fecha_reingreso' => 'sometimes|nullable|date',
+            'fecha_contrato' => 'sometimes|nullable|date',
+            'numero_empleado' => 'sometimes|nullable|string|max:50',
+            'validacion_rh_daf' => 'sometimes|nullable|boolean',
             'amonestaciones_detalle' => 'sometimes|array',
             'reconocimientos_detalle' => 'sometimes|array',
             'permisos_detalle' => 'sometimes|array',
@@ -888,6 +922,9 @@ class ConductorController extends Controller
             'referencia_2',
             'fecha_ingreso',
             'fecha_reingreso',
+            'fecha_contrato',
+            'numero_empleado',
+            'validacion_rh_daf',
             'condicionamientos_medicos',
             'amonestaciones_detalle',
             'reconocimientos_detalle',
@@ -900,11 +937,13 @@ class ConductorController extends Controller
         foreach ($kardexFields as $field) {
             if ($request->has($field)) {
                 $val = $request->$field;
-                if (in_array($field, ['referencia_1', 'referencia_2', 'numero_licencia']) && is_string($val)) {
+                if (in_array($field, ['referencia_1', 'referencia_2', 'numero_licencia', 'numero_empleado']) && is_string($val)) {
                     $val = trim($val);
                     $val = $val !== '' ? mb_strtoupper($val, 'UTF-8') : null;
-                } elseif (in_array($field, ['expedicion_tarjeton', 'vencimiento_tarjeton', 'vigencia_licencia', 'fecha_nacimiento', 'fecha_ingreso', 'fecha_reingreso']) && $val === '') {
+                } elseif (in_array($field, ['expedicion_tarjeton', 'vencimiento_tarjeton', 'vigencia_licencia', 'fecha_nacimiento', 'fecha_ingreso', 'fecha_reingreso', 'fecha_contrato']) && $val === '') {
                     $val = null;
+                } elseif ($field === 'validacion_rh_daf') {
+                    $val = filter_var($val, FILTER_VALIDATE_BOOLEAN);
                 }
                 $conductor->$field = $val;
             }
@@ -2987,6 +3026,9 @@ class ConductorController extends Controller
                     'telefono' => $conductor->telefono,
                     'fecha_ingreso' => $conductor->fecha_ingreso,
                     'fecha_reingreso' => $conductor->fecha_reingreso,
+                    'fecha_contrato' => $conductor->fecha_contrato,
+                    'numero_empleado' => $conductor->numero_empleado,
+                    'validacion_rh_daf' => (bool) ($conductor->validacion_rh_daf ?? false),
                     'inhabilitacion_info' => $conductor->evaluarInhabilitacionFaltas(),
                 ],
                 'rango' => [

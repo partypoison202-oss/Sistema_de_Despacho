@@ -79,7 +79,7 @@ export const generarPDFHistorialConductor = async ({ conductor, rango, resumen, 
 
   pdf.setFillColor(248, 250, 252);
   pdf.setDrawColor(226, 232, 240);
-  pdf.roundedRect(10, curY, pageW - 20, 26, 2, 2, 'FD');
+  pdf.roundedRect(10, curY, pageW - 20, 31, 2, 2, 'FD');
 
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(10);
@@ -106,12 +106,14 @@ export const generarPDFHistorialConductor = async ({ conductor, rango, resumen, 
   pdf.setTextColor(71, 85, 105);
 
   pdf.text(`Estado de Servicio: ${conductor?.estado_servicio || 'Disponible'}`, 14, curY + 19);
-  pdf.text(`Estatus: ${(conductor?.estatus || 'Activo').toUpperCase()}`, 14, curY + 23);
+  pdf.text(`Estatus: ${(conductor?.estatus || 'Activo').toUpperCase()}`, 14, curY + 23.5);
+  pdf.text(`RH / DAF: ${conductor?.validacion_rh_daf ? 'CONTRATADO (VALIDADO)' : 'PENDIENTE'}`, 14, curY + 28);
 
-  pdf.text(`Puesto: ${conductor?.puesto || 'Conductor de Autobús'}`, 80, curY + 6);
-  pdf.text(`Categoría / Turno: ${conductor?.categoria || 'A'} / ${conductor?.turno || 'Mixto'}`, 80, curY + 11);
+  pdf.text(`No. Empleado: ${conductor?.numero_empleado || 'No registrado'}`, 80, curY + 6);
+  pdf.text(`Puesto / Turno: ${conductor?.puesto || 'Conductor'} / ${conductor?.turno || 'Mixto'}`, 80, curY + 11);
   pdf.text(`Teléfono: ${conductor?.telefono || 'No registrado'}`, 80, curY + 16);
   pdf.text(`Fecha Ingreso: ${formatearFechaStr(conductor?.fecha_ingreso)}`, 80, curY + 21);
+  pdf.text(`Fecha Contrato: ${formatearFechaStr(conductor?.fecha_contrato)}`, 80, curY + 26);
 
   // KPIs de periodo a la derecha
   pdf.setFont('helvetica', 'bold');
@@ -129,9 +131,9 @@ export const generarPDFHistorialConductor = async ({ conductor, rango, resumen, 
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(8);
   pdf.setTextColor(21, 128, 61);
-  pdf.text(`Cumplimiento: ${resumen?.tasa_asistencia_pct ?? 100}%`, 145, curY + 25);
+  pdf.text(`Cumplimiento: ${resumen?.tasa_asistencia_pct ?? 100}%`, 145, curY + 27);
 
-  curY += 30;
+  curY += 35;
 
   // 3. Tabla Detallada de Eventos
   const tableData = (eventos || []).map(ev => {
