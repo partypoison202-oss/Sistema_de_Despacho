@@ -31,8 +31,9 @@ const ESTATUS_SEGUIMIENTO = [
 
 const RESPONSABILIDADES = [
   { value: 'PENDIENTE', label: 'Pendiente de dictamen' },
-  { value: 'CONDUCTOR', label: 'Responsabilidad del conductor' },
-  { value: 'TERCERO', label: 'Responsabilidad de tercero' },
+  { value: 'CONDUCTOR', label: 'Responsable (Conductor)' },
+  { value: 'TERCERO', label: 'Particular (Tercero)' },
+  { value: 'CADA_QUIEN', label: 'Cada quien su daño' },
   { value: 'COMPARTIDA', label: 'Responsabilidad compartida' },
   { value: 'NO_APLICA', label: 'No aplica / Caso fortuito' },
 ];

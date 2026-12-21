@@ -2,18 +2,32 @@ import React, { useState, useMemo, useEffect, useCallback, useRef, memo } from '
 import Swal from 'sweetalert2';
 import API_BASE from '../../config/api';
 import {
+  acquireBodyScrollLock,
   buildExpedienteData,
+  conductorDetailCache,
   formatearFecha,
   generarPDFExpedienteConductor,
-  DEMO_HORAS_TRABAJADAS,
   DEMO_REPORTES,
-  DEMO_CAPACITACIONES,
   DEMO_PROXIMA_CITA_MEDICA
 } from '../../utils/generarPDFExpedienteConductor';
 import './KardexExpedienteT6.css';
 
-// Caché en memoria para respuestas completas de /api/conductores/{id} (evita re-descargar fotos base64)
-const conductorDetailCache = new Map();
+const mergeConductorWithDetail = (base, detail) => {
+  if (!base && !detail) return null;
+  if (!detail) return base;
+  if (!base) return detail;
+  const merged = { ...detail };
+  Object.entries(base).forEach(([k, v]) => {
+    if (v !== null && v !== undefined && k !== 'foto' && k !== 'qr_documento' && k !== 'siniestros_vinculados' && k !== 'horas_trabajadas_resumen') {
+      merged[k] = v;
+    }
+  });
+  merged.foto = detail.foto ?? base.foto ?? null;
+  merged.qr_documento = detail.qr_documento ?? base.qr_documento ?? null;
+  merged.siniestros_vinculados = detail.siniestros_vinculados ?? base.siniestros_vinculados ?? [];
+  merged.horas_trabajadas_resumen = detail.horas_trabajadas_resumen ?? base.horas_trabajadas_resumen ?? null;
+  return merged;
+};
 
 // ============================================================
 // COMPONENTES SVG DE GRÁFICAS DE DONA PARA VISTA EN PANTALLA
@@ -146,13 +160,12 @@ const SegmentedDonutSVG = memo(({ segments, total, centerLabel, size = 114, stro
   );
 });
 
-const HoursProgressDonutSVG = memo(({ trabajadas, programadas, porcentaje, size = 116, strokeWidth = 13 }) => {
+// Dona limpia de Horas Trabajadas según el periodo seleccionado (sin meta fija ni porcentaje castigador)
+const HoursProgressDonutSVG = memo(({ trabajadas, subtituloPeriodo = 'en el mes', size = 114, strokeWidth = 14 }) => {
   const cx = size / 2;
   const cy = size / 2;
   const r = (size - strokeWidth) / 2 - 2;
-  const circumference = 2 * Math.PI * r;
-  const clamped = Math.max(0, Math.min(100, porcentaje));
-  const dashOffset = circumference * (1 - clamped / 100);
+  const tieneHoras = Number(trabajadas) > 0;
 
   return (
     <svg
@@ -160,39 +173,49 @@ const HoursProgressDonutSVG = memo(({ trabajadas, programadas, porcentaje, size 
       height={size}
       viewBox={`0 0 ${size} ${size}`}
       style={{ flexShrink: 0 }}
-      aria-label={`${trabajadas} horas de ${programadas} programadas`}
+      aria-label={`${trabajadas} horas trabajadas ${subtituloPeriodo}`}
     >
       <circle
         cx={cx}
         cy={cy}
         r={r}
         fill="none"
-        stroke="#e5e7eb"
+        stroke={tieneHoras ? '#7b112c' : '#e5e7eb'}
         strokeWidth={strokeWidth}
       />
-      <circle
-        cx={cx}
-        cy={cy}
-        r={r}
-        fill="none"
-        stroke="#7b112c"
-        strokeWidth={strokeWidth}
-        strokeDasharray={circumference}
-        strokeDashoffset={dashOffset}
-        strokeLinecap="butt"
-        transform={`rotate(-90 ${cx} ${cy})`}
-      />
-      <text x={cx} y={cy - 19} textAnchor="middle" fill="#111827" fontSize="18" fontWeight="900">
+      <text
+        x={cx}
+        y={cy - 8}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill="#111827"
+        fontSize="19"
+        fontWeight="900"
+      >
         {trabajadas}
       </text>
-      <text x={cx} y={cy - 5} textAnchor="middle" fill="#111827" fontSize="9.5" fontWeight="800">
+      <text
+        x={cx}
+        y={cy + 9}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill="#7b112c"
+        fontSize="9.5"
+        fontWeight="800"
+        letterSpacing="0.4"
+      >
         HORAS
       </text>
-      <text x={cx} y={cy + 8} textAnchor="middle" fill="#4b5563" fontSize="7.5" fontWeight="600">
-        de {programadas} programadas
-      </text>
-      <text x={cx} y={cy + 25} textAnchor="middle" fill="#7b112c" fontSize="15.5" fontWeight="900">
-        {clamped}%
+      <text
+        x={cx}
+        y={cy + 21}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill="#6b7280"
+        fontSize="7.2"
+        fontWeight="600"
+      >
+        {subtituloPeriodo}
       </text>
     </svg>
   );
@@ -213,16 +236,20 @@ const PartialBadge = ({ title }) => (
   </span>
 );
 
-const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true }) => {
+const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true, hoursPeriod = 'mes', onChangeHoursPeriod }) => {
   const {
     datosGenerales,
     totalSiniestrosReal,
     siniestrosSegments,
     siniestrosOrdenados,
+    siniestrosEsParcial,
     totalEventos,
     eventosSegments,
     todosEventos,
+    horasTrabajadas,
     amonestacionesCount,
+    capacitacionesCount,
+    capacitacionesList,
     ultimaCapacitacion,
     restriccionesMedicas,
     historialMedicoTexto,
@@ -231,6 +258,7 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true }) 
 
   const ultimosSiniestros = siniestrosOrdenados.slice(0, 3);
   const ultimasFaltas = todosEventos.slice(0, 3);
+  const ultimasCapacitaciones = capacitacionesList.slice(0, 3);
 
   return (
     <div className="kardex-doc kardex-fade-in">
@@ -273,13 +301,19 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true }) 
                 </tr>
                 <tr>
                   <th>TELÉFONO</th>
-                  <td>{datosGenerales.telefono}</td>
+                  <td className={datosGenerales.telefono === 'Sin registrar' ? 'kardex-val-missing' : ''}>
+                    {datosGenerales.telefono}
+                  </td>
                 </tr>
                 <tr>
                   <th>REFERENCIAS</th>
                   <td>
-                    <div>1. {datosGenerales.referencia1}</div>
-                    <div>2. {datosGenerales.referencia2}</div>
+                    <div className={datosGenerales.referencia1 === 'Sin registrar' ? 'kardex-val-missing' : ''}>
+                      1. {datosGenerales.referencia1}
+                    </div>
+                    <div className={datosGenerales.referencia2 === 'Sin registrar' ? 'kardex-val-missing' : ''}>
+                      2. {datosGenerales.referencia2}
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -291,37 +325,32 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true }) 
               <tbody>
                 <tr>
                   <th>TIPO DE TARJETÓN</th>
-                  <td>{datosGenerales.tipoTarjeton}</td>
+                  <td className={datosGenerales.tipoTarjeton === 'Sin registrar' ? 'kardex-val-missing' : ''}>
+                    {datosGenerales.tipoTarjeton}
+                  </td>
                 </tr>
                 <tr>
                   <th>VENCIMIENTO TARJETÓN</th>
-                  <td className={showDevMarkers ? 'kardex-cell-hardcoded' : ''}>
-                    <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                      <span>{datosGenerales.vencimientoTarjeton}</span>
-                      {showDevMarkers && <HardcodedBadge title="Falta columna vencimiento_tarjeton en conductores" />}
-                    </div>
+                  <td className={datosGenerales.vencimientoTarjeton === 'Sin registrar' ? 'kardex-val-missing' : ''}>
+                    {datosGenerales.vencimientoTarjeton}
                   </td>
                 </tr>
                 <tr>
                   <th>EXPEDICIÓN DE TARJETÓN</th>
-                  <td className={showDevMarkers ? 'kardex-cell-hardcoded' : ''}>
-                    <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                      <span>{datosGenerales.expedicionTarjeton}</span>
-                      {showDevMarkers && <HardcodedBadge title="Falta columna expedicion_tarjeton en conductores" />}
-                    </div>
+                  <td className={datosGenerales.expedicionTarjeton === 'Sin registrar' ? 'kardex-val-missing' : ''}>
+                    {datosGenerales.expedicionTarjeton}
                   </td>
                 </tr>
                 <tr>
                   <th>VENCIMIENTO LICENCIA</th>
-                  <td>{datosGenerales.vencimientoLicencia}</td>
+                  <td className={datosGenerales.vencimientoLicencia === 'Sin registrar' ? 'kardex-val-missing' : ''}>
+                    {datosGenerales.vencimientoLicencia}
+                  </td>
                 </tr>
                 <tr>
                   <th>NÚMERO DE LICENCIA</th>
-                  <td className={showDevMarkers ? 'kardex-cell-hardcoded' : ''}>
-                    <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                      <span>{datosGenerales.numeroLicencia}</span>
-                      {showDevMarkers && <HardcodedBadge title="Falta columna numero_licencia en conductores" />}
-                    </div>
+                  <td className={datosGenerales.numeroLicencia === 'Sin registrar' ? 'kardex-val-missing' : ''}>
+                    {datosGenerales.numeroLicencia}
                   </td>
                 </tr>
               </tbody>
@@ -353,20 +382,27 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true }) 
           </div>
           <div className="kardex-banner-col">
             <span>HORAS TRABAJADAS</span>
+            <button
+              type="button"
+              className="kardex-banner-link"
+              onClick={() => onOpenModal('horas_trabajadas')}
+            >
+              Ver detalle <span aria-hidden="true">›</span>
+            </button>
           </div>
         </div>
 
         <div className="kardex-charts-grid">
-          <div className={`kardex-chart-card p-2 ${showDevMarkers ? 'kardex-block-partial' : ''}`}>
+          <div className={`kardex-chart-card p-2 ${showDevMarkers && siniestrosEsParcial ? 'kardex-block-partial' : ''}`}>
             <SegmentedDonutSVG
               segments={siniestrosSegments}
               total={totalSiniestrosReal}
               centerLabel="SINIESTROS"
             />
             <div className="kardex-chart-legend">
-              {showDevMarkers && (
+              {showDevMarkers && siniestrosEsParcial && (
                 <div className="mb-1">
-                  <PartialBadge title="Total y lista son reales; Responsable/Particular/Cada quien se infiere del texto" />
+                  <PartialBadge title="Algunos antecedentes históricos sin responsable estructurado se infieren del texto" />
                 </div>
               )}
               {siniestrosSegments.map((seg) => (
@@ -404,21 +440,35 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true }) 
             </div>
           </div>
 
-          <div className={`kardex-chart-card p-2 ${showDevMarkers ? 'kardex-block-hardcoded' : ''}`}>
-            <HoursProgressDonutSVG
-              trabajadas={DEMO_HORAS_TRABAJADAS.trabajadas}
-              programadas={DEMO_HORAS_TRABAJADAS.programadas}
-              porcentaje={DEMO_HORAS_TRABAJADAS.porcentaje}
-            />
-            <div className="kardex-hours-meta">
-              {showDevMarkers && (
-                <div className="mb-0.5">
-                  <HardcodedBadge title="Falta tabla/cálculo de horas trabajadas y programadas por conductor" />
-                </div>
-              )}
-              <div>Última jornada: {DEMO_HORAS_TRABAJADAS.ultimaJornada}</div>
-              <div>Semanal: {DEMO_HORAS_TRABAJADAS.semanal}</div>
-              <div>Promedio por día: {DEMO_HORAS_TRABAJADAS.promedioDia}</div>
+          <div className="kardex-chart-card kardex-chart-card-hours p-2">
+            {/* Selector de periodo solo en pantalla (no aparece en el PDF generado) */}
+            <div className="kardex-hours-filter-group" role="group" aria-label="Filtrar horas trabajadas por periodo">
+              {[
+                { key: 'dia', label: 'Día' },
+                { key: 'quincena', label: 'Quincena' },
+                { key: 'mes', label: 'Mes' },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => onChangeHoursPeriod?.(opt.key)}
+                  className={`kardex-hours-filter-btn ${hoursPeriod === opt.key ? 'active' : ''}`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="kardex-hours-body">
+              <HoursProgressDonutSVG
+                trabajadas={horasTrabajadas.trabajadas}
+                subtituloPeriodo={horasTrabajadas.subtituloPeriodo}
+              />
+              <div className="kardex-hours-meta">
+                <div>Última jornada: {horasTrabajadas.ultimaJornada}</div>
+                <div>Semanal: {horasTrabajadas.semanal}</div>
+                <div>Promedio por día: {horasTrabajadas.promedioDia}</div>
+              </div>
             </div>
           </div>
         </div>
@@ -454,13 +504,10 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true }) 
             </div>
           </div>
 
-          <div className={`kardex-admin-card ${showDevMarkers ? 'kardex-block-hardcoded' : ''}`}>
+          <div className="kardex-admin-card">
             <div>
-              <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                <div className="kardex-admin-label">CAPACITACIONES</div>
-                {showDevMarkers && <HardcodedBadge title="Falta tabla o JSON de capacitaciones realizadas" />}
-              </div>
-              <div className="kardex-admin-value">{DEMO_CAPACITACIONES.length}</div>
+              <div className="kardex-admin-label">CAPACITACIONES</div>
+              <div className="kardex-admin-value">{capacitacionesCount}</div>
             </div>
             <div className="kardex-admin-footer">
               <button type="button" className="kardex-btn-detail" onClick={() => onOpenModal('capacitaciones')}>
@@ -489,10 +536,10 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true }) 
         </div>
 
         <div className="kardex-two-col">
-          <div className={`kardex-data-table-wrap ${showDevMarkers ? 'kardex-block-partial' : ''}`}>
-            {showDevMarkers && (
+          <div className={`kardex-data-table-wrap ${showDevMarkers && siniestrosEsParcial ? 'kardex-block-partial' : ''}`}>
+            {showDevMarkers && siniestrosEsParcial && (
               <div className="px-2.5 py-1 bg-sky-50 border-b border-sky-200 flex items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold text-sky-900">Fechas y motivos reales; Tipo y Responsable inferidos</span>
+                <span className="text-[10px] font-semibold text-sky-900">Antecedentes históricos inferidos; los del módulo de Siniestros son exactos</span>
                 <PartialBadge />
               </div>
             )}
@@ -577,13 +624,7 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true }) 
             </div>
           </div>
 
-          <div className={`kardex-data-table-wrap ${showDevMarkers ? 'kardex-block-hardcoded' : ''}`}>
-            {showDevMarkers && (
-              <div className="px-2.5 py-1 bg-amber-50 border-b border-amber-200 flex items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold text-amber-900">Tabla de cursos pendiente de BD</span>
-                <HardcodedBadge />
-              </div>
-            )}
+          <div className="kardex-data-table-wrap">
             <table className="kardex-data-table">
               <thead>
                 <tr>
@@ -593,13 +634,21 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true }) 
                 </tr>
               </thead>
               <tbody>
-                {DEMO_CAPACITACIONES.map((cap) => (
-                  <tr key={cap.id}>
-                    <td>{formatearFecha(cap.fecha, true)}</td>
-                    <td>{cap.curso}</td>
-                    <td>{cap.horas}</td>
+                {ultimasCapacitaciones.length === 0 ? (
+                  <tr>
+                    <td colSpan="3" style={{ color: '#6b7280', fontStyle: 'italic', padding: '14px 8px' }}>
+                      Sin capacitaciones registradas.
+                    </td>
                   </tr>
-                ))}
+                ) : (
+                  ultimasCapacitaciones.map((cap) => (
+                    <tr key={cap.id}>
+                      <td>{formatearFecha(cap.fecha, true)}</td>
+                      <td>{cap.curso}</td>
+                      <td>{cap.horas > 0 ? cap.horas : '-'}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
@@ -623,16 +672,19 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
   conductor,
   onClearSelection,
   onOpenManageDetails,
+  onOpenCapacitaciones,
+  onEditConductor,
   canEdit = false
 }) {
   const [fullConductor, setFullConductor] = useState(() => {
     if (!conductor?.id) return null;
     const cached = conductorDetailCache.get(conductor.id);
-    return cached ? { ...cached, ...conductor, foto: cached.foto ?? conductor.foto } : conductor;
+    return cached ? mergeConductorWithDetail(conductor, cached) : conductor;
   });
   const [loadingDetalle, setLoadingDetalle] = useState(false);
   const [activeModal, setActiveModal] = useState(null);
   const [showDevMarkers, setShowDevMarkers] = useState(true);
+  const [hoursPeriod, setHoursPeriod] = useState('mes'); // 'dia' | 'quincena' | 'mes'
 
   // Estado para previsualización del PDF oficial antes de imprimir/descargar
   const [generandoPdf, setGenerandoPdf] = useState(false);
@@ -652,27 +704,31 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
 
     const cached = conductorDetailCache.get(conductor.id);
     if (cached) {
-      setFullConductor({ ...cached, ...conductor, foto: cached.foto ?? conductor.foto });
+      setFullConductor(mergeConductorWithDetail(conductor, cached));
       setLoadingDetalle(false);
-      return;
+    } else {
+      setFullConductor(conductor);
+      setLoadingDetalle(true);
     }
 
-    setFullConductor(conductor);
     let cancelled = false;
-    setLoadingDetalle(true);
     const token = localStorage.getItem('token') || sessionStorage.getItem('token');
 
+    // Revalidar siempre en segundo plano para mostrar al instante cualquier dato recién guardado en BD
     fetch(`${API_BASE}/api/conductores/${conductor.id}`, {
+      cache: 'no-store',
       headers: token ? { Authorization: `Bearer ${token}` } : {}
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((detail) => {
         if (!cancelled && detail) {
           conductorDetailCache.set(conductor.id, detail);
-          setFullConductor((prev) => (prev?.id === conductor.id ? { ...prev, ...detail } : prev));
+          setFullConductor((prev) =>
+            prev?.id === conductor.id ? mergeConductorWithDetail(prev, detail) : detail
+          );
         }
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         if (!cancelled) setLoadingDetalle(false);
       });
@@ -691,9 +747,12 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
     };
   }, [previewPdfUrl]);
 
-  // Cerrar modales con Escape
+  // Bloquear scroll del fondo por conteo de referencia y cerrar modales con Escape
   useEffect(() => {
-    if (!activeModal && !previewPdfUrl) return;
+    if (!activeModal && !previewPdfUrl) return undefined;
+
+    const releaseScroll = acquireBodyScrollLock();
+
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
         if (previewPdfUrl) {
@@ -705,13 +764,16 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      releaseScroll();
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [activeModal, previewPdfUrl]);
 
   const data = useMemo(() => {
     if (!fullConductor) return null;
-    return buildExpedienteData(fullConductor);
-  }, [fullConductor]);
+    return buildExpedienteData(fullConductor, hoursPeriod);
+  }, [fullConductor, hoursPeriod]);
 
   const handleOpenModal = useCallback((type) => {
     setActiveModal(type);
@@ -721,7 +783,7 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
     if (!fullConductor || generandoPdf) return;
     try {
       setGenerandoPdf(true);
-      const { blob, filename } = await generarPDFExpedienteConductor(fullConductor);
+      const { blob, filename } = await generarPDFExpedienteConductor(fullConductor, { hoursPeriod });
       const url = URL.createObjectURL(blob);
       setPreviewPdfUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -734,7 +796,7 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
     } finally {
       setGenerandoPdf(false);
     }
-  }, [fullConductor, generandoPdf]);
+  }, [fullConductor, generandoPdf, hoursPeriod]);
 
   const handleClosePreview = useCallback(() => {
     setPreviewPdfUrl((prev) => {
@@ -804,7 +866,21 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {canEdit && onEditConductor && (
+            <button
+              type="button"
+              className="kardex-btn-edit"
+              onClick={() => onEditConductor(fullConductor)}
+              title="Editar datos generales, licencias, tarjetón y referencias del conductor"
+            >
+              <svg width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
+              </svg>
+              Editar Datos
+            </button>
+          )}
+
           <button
             type="button"
             className="kardex-btn-clear"
@@ -861,6 +937,8 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
         data={data}
         onOpenModal={handleOpenModal}
         showDevMarkers={showDevMarkers}
+        hoursPeriod={hoursPeriod}
+        onChangeHoursPeriod={setHoursPeriod}
       />
 
       {/* ============================================================
@@ -967,6 +1045,7 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
                 <h3 className="text-sm font-extrabold uppercase tracking-wide m-0">
                   {activeModal === 'siniestros' && 'Detalle de Siniestros'}
                   {activeModal === 'faltas' && 'Historial Completo de Faltas y Eventos'}
+                  {activeModal === 'horas_trabajadas' && 'Desglose de Horas Trabajadas'}
                   {activeModal === 'reportes' && 'Detalle de Reportes'}
                   {activeModal === 'amonestaciones' && 'Historial de Amonestaciones'}
                   {activeModal === 'capacitaciones' && 'Capacitaciones Realizadas'}
@@ -989,7 +1068,7 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
               </button>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-3 text-sm text-slate-700">
+            <div className="p-5 overflow-y-auto space-y-3 text-sm text-slate-700" style={{ overscrollBehavior: 'contain' }}>
               {activeModal === 'siniestros' && (
                 <>
                   {data.siniestrosOrdenados.length === 0 ? (
@@ -1001,6 +1080,17 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
                       {data.siniestrosOrdenados.map((s) => (
                         <div key={s.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex justify-between gap-3">
                           <div>
+                            <div className="flex items-center gap-2 flex-wrap mb-1">
+                              <span className="inline-block px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-50 text-[#6d0f2e] border border-rose-200">
+                                {s.tipo}
+                              </span>
+                              {s.folio && (
+                                <span className="text-[11px] font-semibold text-slate-500">Folio: {s.folio}</span>
+                              )}
+                              {s.unidad && (
+                                <span className="text-[11px] font-semibold text-slate-500">· Unidad {s.unidad}</span>
+                              )}
+                            </div>
                             <div className="font-bold text-slate-900">{s.motivo}</div>
                             <div className="text-xs text-slate-500 mt-0.5">Responsable: {s.responsable}</div>
                           </div>
@@ -1054,6 +1144,58 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
                           </div>
                           <span className="text-xs font-bold text-slate-600 shrink-0">
                             {formatearFecha(ev.fecha)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {activeModal === 'horas_trabajadas' && (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center mb-3">
+                    <div className="rounded-xl border border-slate-200 p-2.5 bg-slate-50">
+                      <div className="text-lg font-black text-[#6d0f2e]">{data.horasTrabajadas.trabajadas} h</div>
+                      <div className="text-[11px] font-semibold text-slate-600">Mes actual</div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 p-2.5 bg-slate-50">
+                      <div className="text-lg font-black text-slate-900">{data.horasTrabajadas.semanal}</div>
+                      <div className="text-[11px] font-semibold text-slate-600">Semana actual</div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 p-2.5 bg-slate-50">
+                      <div className="text-lg font-black text-slate-900">{data.horasTrabajadas.ultimaJornada}</div>
+                      <div className="text-[11px] font-semibold text-slate-600">Última jornada</div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 p-2.5 bg-slate-50">
+                      <div className="text-lg font-black text-slate-900">{data.horasTrabajadas.totalHistorico} h</div>
+                      <div className="text-[11px] font-semibold text-slate-600">Acumulado ({data.horasTrabajadas.jornadasCerradasTotal})</div>
+                    </div>
+                  </div>
+                  {data.horasTrabajadas.jornadasRecientes.length === 0 ? (
+                    <div className="py-7 px-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 text-center">
+                      <p className="text-slate-500 italic text-sm m-0">
+                        No hay jornadas registradas para este conductor.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {data.horasTrabajadas.jornadasRecientes.map((j, idx) => (
+                        <div key={`${j.fecha}-${j.unidad}-${idx}`} className="p-3 rounded-xl border border-slate-200 bg-white flex items-center justify-between gap-3">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="inline-block px-2 py-0.5 text-[11px] font-bold rounded-full bg-rose-50 text-[#6d0f2e] border border-rose-200">
+                                {j.rol}
+                              </span>
+                              <span className="text-xs font-bold text-slate-800">Unidad {j.unidad}</span>
+                              <span className="text-xs text-slate-500">· {formatearFecha(j.fecha)}</span>
+                            </div>
+                            <div className="text-xs text-slate-600 mt-1">
+                              {j.hora_inicio} → {j.hora_fin} ({j.tipo_cierre})
+                            </div>
+                          </div>
+                          <span className="text-sm font-black text-[#6d0f2e] shrink-0">
+                            {j.horas} h
                           </span>
                         </div>
                       ))}
@@ -1120,36 +1262,85 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
 
               {activeModal === 'capacitaciones' && (
                 <>
-                  <div className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-3 py-2">
-                    Listado demostrativo: actualmente la base de datos solo almacena última y próxima fecha de capacitación.
-                  </div>
-                  <div className="space-y-2">
-                    {DEMO_CAPACITACIONES.map((cap) => (
-                      <div key={cap.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
-                        <div>
-                          <div className="font-bold text-slate-900">{cap.curso}</div>
-                          <div className="text-xs text-slate-500">Duración: {cap.horas} horas</div>
-                        </div>
-                        <span className="text-xs font-bold text-[#6d0f2e] shrink-0">
-                          {formatearFecha(cap.fecha)}
-                        </span>
+                  {data.capacitacionesList.length === 0 ? (
+                    <p className="text-center text-slate-500 italic py-6">
+                      No hay capacitaciones registradas para este conductor.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between text-xs bg-rose-50/70 border border-rose-200/80 text-[#6d0f2e] rounded-lg px-3 py-2 font-semibold">
+                        <span>Total de cursos: {data.capacitacionesCount}</span>
+                        <span>Horas acumuladas: {data.totalHorasCapacitacion} h</span>
                       </div>
-                    ))}
-                  </div>
+                      <div className="space-y-2">
+                        {data.capacitacionesList.map((cap) => (
+                          <div key={cap.id} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+                            <div>
+                              <div className={`font-bold ${cap.esLegacy ? 'italic text-amber-800' : 'text-slate-900'}`}>
+                                {cap.curso}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {cap.horas > 0 ? `Duración: ${cap.horas} ${Number(cap.horas) === 1 ? 'hora' : 'horas'}` : 'Horas pendientes de especificar'}
+                              </div>
+                            </div>
+                            <span className="text-xs font-bold text-[#6d0f2e] shrink-0">
+                              {formatearFecha(cap.fecha)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                  {canEdit && onOpenCapacitaciones && (
+                    <div className="pt-2 flex justify-end">
+                      <button
+                        type="button"
+                        className="kardex-btn-print"
+                        onClick={() => {
+                          setActiveModal(null);
+                          onOpenCapacitaciones(fullConductor, '');
+                        }}
+                      >
+                        + Registrar / Administrar Capacitaciones
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
 
               {activeModal === 'ultima_capacitacion' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
-                    <div className="text-xs uppercase font-bold text-[#6d0f2e]">Última capacitación</div>
-                    <div className="text-lg font-extrabold text-slate-900 mt-1">{data.ultimaCapacitacion}</div>
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
+                      <div className="text-xs uppercase font-bold text-[#6d0f2e]">Última capacitación</div>
+                      <div className="text-lg font-extrabold text-slate-900 mt-1">{data.ultimaCapacitacion}</div>
+                      {data.capacitacionesList[0] && (
+                        <div className="text-xs text-slate-600 mt-1">
+                          {data.capacitacionesList[0].curso}
+                          {data.capacitacionesList[0].horas > 0 ? ` (${data.capacitacionesList[0].horas} h)` : ''}
+                        </div>
+                      )}
+                    </div>
+                    <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
+                      <div className="text-xs uppercase font-bold text-[#6d0f2e]">Próxima capacitación</div>
+                      <div className="text-lg font-extrabold text-slate-900 mt-1">{data.proximaCapacitacion}</div>
+                    </div>
                   </div>
-                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
-                    <div className="text-xs uppercase font-bold text-[#6d0f2e]">Próxima capacitación</div>
-                    <div className="text-lg font-extrabold text-slate-900 mt-1">{data.proximaCapacitacion}</div>
-                  </div>
-                </div>
+                  {canEdit && onOpenCapacitaciones && (
+                    <div className="pt-2 flex justify-end">
+                      <button
+                        type="button"
+                        className="kardex-btn-print"
+                        onClick={() => {
+                          setActiveModal(null);
+                          onOpenCapacitaciones(fullConductor, '');
+                        }}
+                      >
+                        + Registrar / Administrar Capacitaciones
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
 
               {activeModal === 'medicas' && (

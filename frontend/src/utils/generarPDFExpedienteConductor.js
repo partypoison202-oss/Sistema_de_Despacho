@@ -5,6 +5,54 @@ import API_BASE from '../config/api';
 // HELPERS DE FORMATO Y EXTRACCIÓN DE DATOS REALES
 // ============================================================
 
+// Control centralizado por conteo de referencias para bloquear scroll en modales sin quedarse trabado jamás
+let activeScrollLocks = 0;
+
+if (typeof document !== 'undefined') {
+  document.documentElement.style.overflow = '';
+  document.body.style.overflow = '';
+  document.body.style.paddingRight = '';
+}
+
+export const acquireBodyScrollLock = () => {
+  if (typeof document === 'undefined') return () => {};
+  if (activeScrollLocks === 0) {
+    const htmlEl = document.documentElement;
+    const bodyEl = document.body;
+    const scrollbarWidth = window.innerWidth - htmlEl.clientWidth;
+    htmlEl.style.overflow = 'hidden';
+    bodyEl.style.overflow = 'hidden';
+    if (scrollbarWidth > 0) {
+      bodyEl.style.paddingRight = `${scrollbarWidth}px`;
+    }
+  }
+  activeScrollLocks += 1;
+
+  let released = false;
+  return () => {
+    if (released || typeof document === 'undefined') return;
+    released = true;
+    activeScrollLocks = Math.max(0, activeScrollLocks - 1);
+    if (activeScrollLocks === 0) {
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+      document.body.style.paddingRight = '';
+    }
+  };
+};
+
+// Caché en memoria para respuestas completas de /api/conductores/{id} (evita parpadeos de foto base64)
+export const conductorDetailCache = new Map();
+
+export const invalidateConductorKardexCache = (conductorId) => {
+  if (conductorId !== undefined && conductorId !== null) {
+    conductorDetailCache.delete(conductorId);
+    conductorDetailCache.delete(Number(conductorId));
+  } else {
+    conductorDetailCache.clear();
+  }
+};
+
 export const toTitleCase = (str) => {
   if (!str) return '';
   return String(str)
@@ -31,6 +79,33 @@ export const parseDetalle = (raw) => {
   } catch {
     return [];
   }
+};
+
+export const formatearTelefono = (raw) => {
+  if (!raw || raw === 'null' || raw === 'undefined') return 'Sin registrar';
+  const str = String(raw).trim();
+  if (!str) return 'Sin registrar';
+  const digits = str.replace(/\D/g, '');
+  if (digits.length === 10) {
+    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8, 10)}`;
+  }
+  return str;
+};
+
+export const formatearReferencia = (raw) => {
+  if (!raw || raw === 'null' || raw === 'undefined') return 'Sin registrar';
+  const str = String(raw).trim();
+  if (!str) return 'Sin registrar';
+
+  // Si viene en formato histórico "NOMBRE - 1234567890" o directamente los 10 dígitos, extraer y formatear el teléfono como en el PDF oficial
+  const parts = str.split(/\s+-\s+/);
+  const candidate = parts.length >= 2 ? parts[parts.length - 1] : str;
+  const digits = candidate.replace(/\D/g, '');
+  if (digits.length === 10) {
+    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8, 10)}`;
+  }
+
+  return toTitleCase(str);
 };
 
 export const formatearFecha = (fechaStr, shortYear = false) => {
@@ -138,68 +213,152 @@ export const DEMO_REPORTES = [
   }
 ];
 
-export const DEMO_CAPACITACIONES = [
-  { id: 'cap-1', fecha: '2026-02-10', curso: 'Manejo defensivo', horas: 4 },
-  { id: 'cap-2', fecha: '2026-05-22', curso: 'Operación Zafiro', horas: 3 },
-  { id: 'cap-3', fecha: '2026-09-18', curso: 'Atención al usuario', horas: 2 }
-];
+export const obtenerCapacitacionesConductor = (conductor) => {
+  if (!conductor) return [];
+  const lista = parseDetalle(conductor.capacitaciones_detalle)
+    .filter((item) => item && typeof item === 'object' && item.fecha)
+    .map((item, idx) => ({
+      id: item.id || `cap-${idx}-${item.fecha}`,
+      fecha: String(item.fecha).substring(0, 10),
+      curso: String(item.curso || 'CAPACITACIÓN REGISTRADA').trim().toUpperCase(),
+      horas: item.horas !== undefined && item.horas !== null && item.horas !== '' ? Number(item.horas) || 0 : 0,
+      esLegacy: false,
+    }));
+
+  const ultimaRaw = conductor.ultima_capacitacion ? String(conductor.ultima_capacitacion).substring(0, 10) : '';
+  if (ultimaRaw && lista.length === 0) {
+    lista.push({
+      id: `legacy-cap-${conductor.id || '0'}-${ultimaRaw}`,
+      fecha: ultimaRaw,
+      curso: 'CURSO PENDIENTE DE ESPECIFICAR',
+      horas: 0,
+      esLegacy: true,
+    });
+  }
+
+  return lista.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+};
 
 export const DEMO_PROXIMA_CITA_MEDICA = '07/11/2026';
-export const DEMO_VENCIMIENTO_TARJETON = '15/08/2027';
-export const DEMO_EXPEDICION_TARJETON = '04/11/2026';
+
+const ETIQUETAS_TIPO_SINIESTRO = {
+  ACCIDENTE: 'Accidente Vial',
+  CHOQUE: 'Choque',
+  ATROPELLADO: 'Atropellado',
+  CODIGO_ROJO: 'Código Rojo',
+  CODIGO_AMBAR: 'Código Ámbar',
+  CODIGO_NARANJA: 'Código Naranja',
+  PERCANCE: 'Percance Operativo',
+  OTRO: 'Otro Siniestro',
+};
 
 // ============================================================
 // CONSTRUCTOR DE DATOS DEL EXPEDIENTE
 // ============================================================
-export const buildExpedienteData = (conductor) => {
-  const tarjetonLimpio = conductor?.tarjeton
-    ? String(conductor.tarjeton).split('_BAJA_')[0]
+export const buildExpedienteData = (conductor, hoursPeriod = 'mes') => {
+  const tarjetonRaw = conductor?.tarjeton
+    ? String(conductor.tarjeton).split('_BAJA_')[0].trim()
+    : '';
+  const tarjetonLimpio = tarjetonRaw
+    ? (/^\d+$/.test(tarjetonRaw) ? tarjetonRaw.padStart(4, '0') : tarjetonRaw)
     : '---';
 
   const nombreFormateado = toTitleCase(conductor?.nombre || `${conductor?.nombres || ''} ${conductor?.apellidos || ''}`);
 
-  // 1. Siniestros reales
-  const siniestrosRaw = parseDetalle(conductor?.accidentes_siniestros_detalle);
-  const totalSiniestrosReal = Math.max(Number(conductor?.accidentes_siniestros) || 0, siniestrosRaw.length);
+  // 1. Siniestros reales (Módulo formal de Siniestros + histórico JSON sin duplicar)
+  const vinculados = Array.isArray(conductor?.siniestros_vinculados) ? conductor.siniestros_vinculados : [];
+  const legacyRaw = parseDetalle(conductor?.accidentes_siniestros_detalle);
+  const vistos = new Set();
 
   let respConductor = 0;
   let respParticular = 0;
   let respCadaQuien = 0;
+  let tieneLegacyInferido = false;
 
-  const siniestrosNormalizados = siniestrosRaw.map((item, idx) => {
-    const motivo = String(item?.motivo || item?.descripcion || 'Siniestro registrado').trim();
-    const lower = `${item?.responsable || ''} ${motivo}`.toLowerCase();
-    let responsable = item?.responsable || 'Por definir';
+  const clasificarResponsabilidad = (respRaw, textoFallback = '', esExplicito = false) => {
+    const r = String(respRaw || '').trim().toUpperCase();
+    if (r === 'CONDUCTOR' || r === 'RESPONSABLE' || r === 'OPERADOR') {
+      respConductor += 1;
+      return 'Conductor';
+    }
+    if (r === 'TERCERO' || r === 'PARTICULAR') {
+      respParticular += 1;
+      return 'Particular';
+    }
+    if (r === 'CADA_QUIEN' || r === 'COMPARTIDA' || r === 'CADA QUIEN SU DAÑO' || r === 'CADA QUIEN SU DANO') {
+      respCadaQuien += 1;
+      return 'Cada quien su daño';
+    }
+    if (esExplicito && r !== 'PENDIENTE' && r !== 'POR DEFINIR') {
+      return r === 'NO_APLICA' ? 'No aplica' : 'Sin especificar';
+    }
+    if (!esExplicito) {
+      tieneLegacyInferido = true;
+    }
+    const lower = `${respRaw || ''} ${textoFallback}`.toLowerCase();
     if (lower.includes('particular') || lower.includes('tercero')) {
       respParticular += 1;
-      if (!item?.responsable) responsable = 'Particular';
-    } else if (lower.includes('responsable') || lower.includes('conductor') || lower.includes('operador')) {
-      respConductor += 1;
-      if (!item?.responsable) responsable = 'Conductor';
-    } else {
-      respCadaQuien += 1;
+      return 'Particular';
     }
+    if (lower.includes('responsable') || lower.includes('conductor') || lower.includes('operador')) {
+      respConductor += 1;
+      return 'Conductor';
+    }
+    if (lower.includes('cada quien') || lower.includes('compartida')) {
+      respCadaQuien += 1;
+      return 'Cada quien su daño';
+    }
+    return 'Sin especificar';
+  };
 
-    return {
-      id: item?.id || `sin-${idx}`,
-      fecha: item?.fecha || null,
-      tipo: item?.tipo || motivo,
+  const siniestrosNormalizados = [];
+
+  vinculados.forEach((s) => {
+    if (!s) return;
+    vistos.add(Number(s.id));
+    const responsable = clasificarResponsabilidad(s.responsabilidad, s.descripcion_hechos, true);
+    siniestrosNormalizados.push({
+      id: `sin-formal-${s.id}`,
+      fecha: s.fecha || null,
+      tipo: ETIQUETAS_TIPO_SINIESTRO[s.tipo_evento] || s.tipo_evento || 'Siniestro',
       responsable,
-      motivo
-    };
+      motivo: String(s.descripcion_hechos || s.observaciones || 'Siniestro registrado').trim(),
+      folio: s.folio || `SIN-${s.id}`,
+      unidad: s.unidad || null,
+    });
   });
 
+  legacyRaw.forEach((item, idx) => {
+    if (!item || typeof item !== 'object') return;
+    if (item.siniestro_id && vistos.has(Number(item.siniestro_id))) return;
+    const motivo = String(item?.motivo || item?.descripcion || 'Siniestro registrado').trim();
+    const tieneCampoResp = Boolean(item?.responsable || item?.responsabilidad);
+    const responsable = clasificarResponsabilidad(item?.responsable || item?.responsabilidad, motivo, tieneCampoResp);
+    siniestrosNormalizados.push({
+      id: item?.id || `sin-leg-${idx}`,
+      fecha: item?.fecha || null,
+      tipo: item?.tipo_label || item?.tipo || ETIQUETAS_TIPO_SINIESTRO[item?.tipo_evento] || motivo,
+      responsable,
+      motivo,
+      folio: item?.folio || null,
+      unidad: item?.unidad || null,
+    });
+  });
+
+  const totalSiniestrosReal = Math.max(Number(conductor?.accidentes_siniestros) || 0, siniestrosNormalizados.length);
+
   if (totalSiniestrosReal > siniestrosNormalizados.length) {
-    respCadaQuien += totalSiniestrosReal - siniestrosNormalizados.length;
+    tieneLegacyInferido = true;
   }
 
   const siniestrosOrdenados = [...siniestrosNormalizados].sort((a, b) => getTimestamp(b.fecha) - getTimestamp(a.fecha));
+  const totalClasificados = respConductor + respParticular + respCadaQuien;
   const pct = (val, total) => (total > 0 ? Math.round((val / total) * 100) : 0);
 
   const siniestrosSegments = [
-    { label: 'Responsable', value: respConductor, pct: pct(respConductor, totalSiniestrosReal), color: '#ef5350' },
-    { label: 'Particular', value: respParticular, pct: pct(respParticular, totalSiniestrosReal), color: '#1d9bf0' },
-    { label: 'Cada quien su daño', value: respCadaQuien, pct: pct(respCadaQuien, totalSiniestrosReal), color: '#facc15' }
+    { label: 'Responsable', value: respConductor, pct: pct(respConductor, totalClasificados), color: '#ef5350' },
+    { label: 'Particular', value: respParticular, pct: pct(respParticular, totalClasificados), color: '#1d9bf0' },
+    { label: 'Cada quien su daño', value: respCadaQuien, pct: pct(respCadaQuien, totalClasificados), color: '#facc15' },
   ];
 
   // 2. Faltas / Eventos 100% REALES
@@ -262,25 +421,57 @@ export const buildExpedienteData = (conductor) => {
   const amonestacionesList = parseDetalle(conductor?.amonestaciones_detalle);
   const amonestacionesCount = Math.max(Number(conductor?.amonestaciones) || 0, amonestacionesList.length);
 
-  // 4. Datos generales (reales + hardcodeados los que no existen en BD)
+  // 3B. Capacitaciones reales acumulativas (sincronizadas con ultima_capacitacion)
+  const rawCaps = parseDetalle(conductor?.capacitaciones_detalle)
+    .filter((item) => item && typeof item === 'object' && item.fecha)
+    .map((item, idx) => ({
+      id: item.id || `cap-${idx}-${item.fecha}`,
+      fecha: String(item.fecha).substring(0, 10),
+      curso: String(item.curso || 'CAPACITACIÓN REGISTRADA').trim().toUpperCase(),
+      horas: item.horas !== undefined && item.horas !== null && item.horas !== '' ? Number(item.horas) || 0 : 0,
+      esLegacy: false,
+    }));
+
+  const ultimaCapRaw = conductor?.ultima_capacitacion ? String(conductor.ultima_capacitacion).substring(0, 10) : '';
+  if (ultimaCapRaw && rawCaps.length === 0) {
+    rawCaps.push({
+      id: `cap-legacy-${ultimaCapRaw}`,
+      fecha: ultimaCapRaw,
+      curso: 'PENDIENTE DE ESPECIFICAR',
+      horas: 0,
+      esLegacy: true,
+    });
+  }
+
+  const capacitacionesList = rawCaps.sort((a, b) => getTimestamp(b.fecha) - getTimestamp(a.fecha));
+  const capacitacionesCount = capacitacionesList.length;
+  const totalHorasCapacitacion = capacitacionesList.reduce((acc, c) => acc + (Number(c.horas) || 0), 0);
+  const ultimaCapacitacionIso = capacitacionesList[0]?.fecha || ultimaCapRaw || null;
+
+  // 4. Datos generales 100% reales de BD
+  const tipoTarjetonRaw = conductor?.tipo_tarjeton || conductor?.categoria || '';
+  const tipoTarjetonLimpio = String(tipoTarjetonRaw).replace(/^tipo\s+/i, '').trim().toUpperCase();
+  const vencLicRaw = conductor?.vigencia_licencia || conductor?.licencia_vencimiento || null;
+  const numLicRaw = conductor?.numero_licencia ? String(conductor.numero_licencia).trim().toUpperCase() : '';
+
   const datosGenerales = {
     fotoUrl: getFotoUrl(conductor?.foto),
     nombre: nombreFormateado || 'Sin nombre registrado',
     tarjeton: tarjetonLimpio,
-    telefono: conductor?.telefono || 'Sin registrar',
-    referencia1: conductor?.referencia_1 || 'Sin registrar',
-    referencia2: conductor?.referencia_2 || 'Sin registrar',
-    tipoTarjeton: conductor?.tipo_tarjeton ? `Tipo ${conductor.tipo_tarjeton}` : 'Sin registrar',
+    telefono: formatearTelefono(conductor?.telefono || conductor?.contacto_emergencia),
+    referencia1: formatearReferencia(conductor?.referencia_1),
+    referencia2: formatearReferencia(conductor?.referencia_2),
+    tipoTarjeton: tipoTarjetonLimpio ? `Tipo ${tipoTarjetonLimpio}` : 'Sin registrar',
     vencimientoTarjeton: conductor?.vencimiento_tarjeton
       ? formatearFecha(conductor.vencimiento_tarjeton)
-      : DEMO_VENCIMIENTO_TARJETON,
+      : 'Sin registrar',
     expedicionTarjeton: conductor?.expedicion_tarjeton
       ? formatearFecha(conductor.expedicion_tarjeton)
-      : DEMO_EXPEDICION_TARJETON,
-    vencimientoLicencia: conductor?.vigencia_licencia
-      ? formatearFecha(conductor.vigencia_licencia)
       : 'Sin registrar',
-    numeroLicencia: conductor?.numero_licencia || `HGO-${tarjetonLimpio !== '---' ? tarjetonLimpio : '1048'}-2024`
+    vencimientoLicencia: vencLicRaw
+      ? formatearFecha(vencLicRaw)
+      : 'Sin registrar',
+    numeroLicencia: numLicRaw || 'Sin registrar'
   };
 
   // 5. Restricciones médicas (real + campo cita hardcodeado)
@@ -295,18 +486,67 @@ export const buildExpedienteData = (conductor) => {
     ? detalleMedicoExtra.join(' · ')
     : 'Historial médico: sin observaciones relevantes para la operación.';
 
+  // 6. Horas trabajadas reales según el filtro activo ('dia' | 'quincena' | 'mes')
+  const resumenHoras = conductor?.horas_trabajadas_resumen || null;
+  const periodo = hoursPeriod === 'dia' || hoursPeriod === 'quincena' ? hoursPeriod : 'mes';
+  const mapaPeriodo = {
+    dia: {
+      trabajadas: Number(resumenHoras?.trabajadas_dia ?? 0),
+      promedio: Number(resumenHoras?.promedio_dia_en_dia ?? 0),
+      subtitulo: 'en el día',
+      etiqueta: 'Día',
+    },
+    quincena: {
+      trabajadas: Number(resumenHoras?.trabajadas_quincena ?? 0),
+      promedio: Number(resumenHoras?.promedio_dia_quincena ?? 0),
+      subtitulo: 'en la quincena',
+      etiqueta: 'Quincena',
+    },
+    mes: {
+      trabajadas: Number(resumenHoras?.trabajadas_mes ?? 0),
+      promedio: Number(resumenHoras?.promedio_dia_horas ?? 0),
+      subtitulo: 'en el mes',
+      etiqueta: 'Mes',
+    },
+  };
+  const selPeriodo = mapaPeriodo[periodo];
+
+  const horasTrabajadas = {
+    periodo,
+    etiquetaPeriodo: selPeriodo.etiqueta,
+    subtituloPeriodo: selPeriodo.subtitulo,
+    trabajadas: selPeriodo.trabajadas,
+    trabajadasDia: Number(resumenHoras?.trabajadas_dia ?? 0),
+    trabajadasQuincena: Number(resumenHoras?.trabajadas_quincena ?? 0),
+    trabajadasMes: Number(resumenHoras?.trabajadas_mes ?? 0),
+    programadas: Number(resumenHoras?.programadas_mes ?? 240),
+    porcentaje: Number(resumenHoras?.porcentaje_mes ?? 0),
+    ultimaJornada: `${resumenHoras?.ultima_jornada_horas ?? 0} h`,
+    ultimaJornadaFecha: resumenHoras?.ultima_jornada_fecha || null,
+    semanal: `${resumenHoras?.semanal_horas ?? 0} h`,
+    promedioDia: `${selPeriodo.promedio} h`,
+    totalHistorico: Number(resumenHoras?.total_historico_horas ?? 0),
+    jornadasCerradasTotal: Number(resumenHoras?.jornadas_cerradas_total ?? 0),
+    jornadasRecientes: Array.isArray(resumenHoras?.jornadas_recientes) ? resumenHoras.jornadas_recientes : [],
+  };
+
   return {
     datosGenerales,
     totalSiniestrosReal,
     siniestrosSegments,
     siniestrosOrdenados,
+    siniestrosEsParcial: tieneLegacyInferido,
     totalEventos,
     eventosSegments,
     todosEventos,
+    horasTrabajadas,
     amonestacionesCount,
     amonestacionesList,
-    ultimaCapacitacion: conductor?.ultima_capacitacion
-      ? formatearFecha(conductor.ultima_capacitacion)
+    capacitacionesCount,
+    capacitacionesList,
+    totalHorasCapacitacion,
+    ultimaCapacitacion: ultimaCapacitacionIso
+      ? formatearFecha(ultimaCapacitacionIso)
       : 'Sin registrar',
     proximaCapacitacion: conductor?.proxima_capacitacion
       ? formatearFecha(conductor.proxima_capacitacion)
@@ -476,9 +716,9 @@ const renderSegmentedDonutPng = (segments, total, centerLabel) => {
 };
 
 /**
- * Dibuja la dona de progreso de Horas Trabajadas en alta resolución.
+ * Dibuja la dona de Horas Trabajadas en alta resolución (sin meta fija ni porcentaje).
  */
-const renderHoursDonutPng = ({ trabajadas, programadas, porcentaje }) => {
+const renderHoursDonutPng = ({ trabajadas, subtituloPeriodo = 'en el mes' }) => {
   const size = 440;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -487,42 +727,30 @@ const renderHoursDonutPng = ({ trabajadas, programadas, porcentaje }) => {
 
   const cx = size / 2;
   const cy = size / 2;
-  const lineWidth = 48;
+  const lineWidth = 54;
   const radius = size / 2 - lineWidth / 2 - 12;
+  const tieneHoras = Number(trabajadas) > 0;
 
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.strokeStyle = '#e5e7eb';
+  ctx.strokeStyle = tieneHoras ? '#7b112c' : '#e5e7eb';
   ctx.lineWidth = lineWidth;
-  ctx.stroke();
-
-  const clamped = Math.max(0, Math.min(100, porcentaje));
-  const start = -Math.PI / 2;
-  const end = start + (clamped / 100) * Math.PI * 2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, start, end);
-  ctx.strokeStyle = '#7b112c';
-  ctx.lineWidth = lineWidth;
-  ctx.lineCap = 'butt';
   ctx.stroke();
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
   ctx.fillStyle = '#111827';
-  ctx.font = '900 72px Helvetica, Arial, sans-serif';
-  ctx.fillText(String(trabajadas), cx, cy - 66);
-
-  ctx.font = '800 36px Helvetica, Arial, sans-serif';
-  ctx.fillText('HORAS', cx, cy - 16);
-
-  ctx.fillStyle = '#4b5563';
-  ctx.font = '600 26px Helvetica, Arial, sans-serif';
-  ctx.fillText(`de ${programadas} programadas`, cx, cy + 24);
+  ctx.font = '900 74px Helvetica, Arial, sans-serif';
+  ctx.fillText(String(trabajadas), cx, cy - 30);
 
   ctx.fillStyle = '#7b112c';
-  ctx.font = '900 58px Helvetica, Arial, sans-serif';
-  ctx.fillText(`${clamped}%`, cx, cy + 80);
+  ctx.font = '800 34px Helvetica, Arial, sans-serif';
+  ctx.fillText('HORAS', cx, cy + 32);
+
+  ctx.fillStyle = '#6b7280';
+  ctx.font = '600 25px Helvetica, Arial, sans-serif';
+  ctx.fillText(subtituloPeriodo, cx, cy + 74);
 
   return canvas.toDataURL('image/png');
 };
@@ -539,8 +767,9 @@ const HEADER_GRAY = [229, 231, 235];
 const TEXT_DARK = [17, 24, 39];
 const TEXT_MUTED = [75, 85, 99];
 
-export const generarPDFExpedienteConductor = async (conductor) => {
-  const data = buildExpedienteData(conductor);
+export const generarPDFExpedienteConductor = async (conductor, options = {}) => {
+  const hoursPeriod = options?.hoursPeriod || 'mes';
+  const data = buildExpedienteData(conductor, hoursPeriod);
   const {
     datosGenerales,
     totalSiniestrosReal,
@@ -549,7 +778,10 @@ export const generarPDFExpedienteConductor = async (conductor) => {
     totalEventos,
     eventosSegments,
     todosEventos,
+    horasTrabajadas,
     amonestacionesCount,
+    capacitacionesCount,
+    capacitacionesList,
     ultimaCapacitacion,
     restriccionesMedicas,
     historialMedicoTexto,
@@ -725,10 +957,20 @@ export const generarPDFExpedienteConductor = async (conductor) => {
     pdf.setTextColor(255, 255, 255);
     pdf.text(label, rightTableX + 2.5, curRowY + rightRowH / 2 + 1.0);
 
+    const strVal = String(value || '');
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.4);
+    pdf.setFontSize(strVal.length > 16 ? 7.3 : 8.4);
     pdf.setTextColor(...TEXT_DARK);
-    pdf.text(String(value || ''), rightTableX + rightLabelW + rightValW / 2, curRowY + rightRowH / 2 + 1.1, { align: 'center' });
+    const valLines = pdf.splitTextToSize(strVal, rightValW - 3);
+    if (valLines.length > 1) {
+      const lh = 3.1;
+      const startY = curRowY + (rightRowH - Math.min(valLines.length, 2) * lh) / 2 + 2.3;
+      valLines.slice(0, 2).forEach((ln, li) => {
+        pdf.text(ln, rightTableX + rightLabelW + rightValW / 2, startY + li * lh, { align: 'center' });
+      });
+    } else {
+      pdf.text(strVal, rightTableX + rightLabelW + rightValW / 2, curRowY + rightRowH / 2 + 1.1, { align: 'center' });
+    }
 
     curRowY += rightRowH;
   });
@@ -759,19 +1001,26 @@ export const generarPDFExpedienteConductor = async (conductor) => {
   const donut1Png = renderSegmentedDonutPng(siniestrosSegments, totalSiniestrosReal, 'SINIESTROS');
   pdf.addImage(donut1Png, 'PNG', margin + 1.5, y + 1, donutSize, donutSize);
 
-  let legY = y + 6.2;
+  let legY = siniestrosSegments.length > 3 ? y + 4.4 : y + 6.2;
+  const legStep1 = siniestrosSegments.length > 3 ? 6.8 : 8.6;
   const leg1X = margin + donutSize + 4;
+  const sinColorMap = {
+    '#ef5350': [239, 83, 80],
+    '#1d9bf0': [29, 155, 240],
+    '#facc15': [250, 204, 21],
+    '#94a3b8': [148, 163, 184],
+  };
   siniestrosSegments.forEach((seg) => {
-    const rgb = seg.color === '#ef5350' ? [239, 83, 80] : seg.color === '#1d9bf0' ? [29, 155, 240] : [250, 204, 21];
+    const rgb = sinColorMap[seg.color] || [148, 163, 184];
     pdf.setFillColor(...rgb);
     pdf.circle(leg1X, legY - 1.0, 1.3, 'F');
     pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(7.3);
+    pdf.setFontSize(7.1);
     pdf.setTextColor(...TEXT_DARK);
     pdf.text(seg.label, leg1X + 3, legY - 0.5);
     pdf.setFont('helvetica', 'bold');
-    pdf.text(`${seg.value} (${seg.pct}%)`, leg1X + 3, legY + 3.0);
-    legY += 8.6;
+    pdf.text(`${seg.value} (${seg.pct}%)`, leg1X + 3, legY + 2.8);
+    legY += legStep1;
   });
 
   // Dona 2: FALTAS (EVENTOS)
@@ -801,18 +1050,18 @@ export const generarPDFExpedienteConductor = async (conductor) => {
     legY += 5.4;
   });
 
-  // Dona 3: HORAS TRABAJADAS
+  // Dona 3: HORAS TRABAJADAS (datos reales calculados en solo lectura desde Despacho/Relevos/Encierro)
   const col3Start = margin + col3W * 2;
-  const donut3Png = renderHoursDonutPng(DEMO_HORAS_TRABAJADAS);
+  const donut3Png = renderHoursDonutPng(horasTrabajadas);
   pdf.addImage(donut3Png, 'PNG', col3Start + 1.5, y + 0.5, 30, 30);
 
   const metaX = col3Start + 34;
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(7.4);
   pdf.setTextColor(...TEXT_DARK);
-  pdf.text(`Última jornada: ${DEMO_HORAS_TRABAJADAS.ultimaJornada}`, metaX, y + 10.5);
-  pdf.text(`Semanal: ${DEMO_HORAS_TRABAJADAS.semanal}`, metaX, y + 16.0);
-  const promLines = pdf.splitTextToSize(`Promedio por día: ${DEMO_HORAS_TRABAJADAS.promedioDia}`, col3Start + col3W - metaX - 1);
+  pdf.text(`Última jornada: ${horasTrabajadas.ultimaJornada}`, metaX, y + 10.5);
+  pdf.text(`Semanal: ${horasTrabajadas.semanal}`, metaX, y + 16.0);
+  const promLines = pdf.splitTextToSize(`Promedio por día: ${horasTrabajadas.promedioDia}`, col3Start + col3W - metaX - 1);
   promLines.forEach((ln, idx) => {
     pdf.text(ln, metaX, y + 21.5 + idx * 3.6);
   });
@@ -835,7 +1084,7 @@ export const generarPDFExpedienteConductor = async (conductor) => {
   const adminCards = [
     { label: 'REPORTES', value: String(DEMO_REPORTES.length) },
     { label: 'AMONESTACIONES', value: String(amonestacionesCount) },
-    { label: 'CAPACITACIONES', value: String(DEMO_CAPACITACIONES.length) },
+    { label: 'CAPACITACIONES', value: String(capacitacionesCount) },
     { label: 'ÚLTIMA CAPACITACIÓN', value: ultimaCapacitacion }
   ];
 
@@ -997,11 +1246,11 @@ export const generarPDFExpedienteConductor = async (conductor) => {
     pdf.text(ln, margin + tblW / 2, medStartY + idx * 4.2, { align: 'center' });
   });
 
-  // Bloque derecho: Capacitaciones Realizadas
-  const capRows = DEMO_CAPACITACIONES.map((cap) => [
+  // Bloque derecho: Capacitaciones Realizadas (100% reales de BD, últimas 3)
+  const capRows = capacitacionesList.slice(0, 3).map((cap) => [
     formatearFecha(cap.fecha, true),
     cap.curso,
-    String(cap.horas)
+    cap.horas > 0 ? String(cap.horas) : '-'
   ]);
 
   drawMiniTable({
@@ -1059,3 +1308,4 @@ export const generarPDFExpedienteConductor = async (conductor) => {
   const filename = `Expediente_Conductor_T${datosGenerales.tarjeton}.pdf`;
   return { blob, filename };
 };
+

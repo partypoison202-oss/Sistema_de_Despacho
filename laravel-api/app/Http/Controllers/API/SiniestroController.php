@@ -51,6 +51,7 @@ class SiniestroController extends Controller
         'PENDIENTE',
         'CONDUCTOR',
         'TERCERO',
+        'CADA_QUIEN',
         'COMPARTIDA',
         'NO_APLICA',
     ];

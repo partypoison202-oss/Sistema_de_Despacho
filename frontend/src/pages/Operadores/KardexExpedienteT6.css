@@ -121,6 +121,27 @@
   transform: translateY(-1px);
 }
 
+.kardex-btn-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 10px;
+  border: 1px solid #6d0f2e;
+  background: #fff1f2;
+  color: #6d0f2e;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+
+.kardex-btn-edit:hover {
+  background: #ffe4e6;
+  color: #4c0519;
+  transform: translateY(-1px);
+}
+
 .kardex-btn-clear {
   display: inline-flex;
   align-items: center;
@@ -441,15 +462,21 @@
 .kardex-info-table-wrap {
   min-width: 0;
   width: 100%;
+  min-height: 192px;
+  display: flex;
+  flex-direction: column;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   overflow: hidden;
   background: #ffffff;
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  box-sizing: border-box;
 }
 
 .kardex-info-table {
   width: 100%;
+  height: 192px;
+  flex: 1;
   border-collapse: collapse;
   table-layout: fixed;
   background: #ffffff;
@@ -470,11 +497,12 @@
   font-weight: 700;
   text-transform: uppercase;
   text-align: left;
-  padding: 8px 10px;
+  padding: 7px 10px;
   letter-spacing: 0.02em;
   vertical-align: middle;
   border-right: 1px solid rgba(255, 255, 255, 0.22);
   word-wrap: break-word;
+  box-sizing: border-box;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
 }
@@ -484,25 +512,31 @@
   color: #111827;
   font-size: 12.5px;
   font-weight: 600;
-  padding: 8px 12px;
+  padding: 7px 12px;
   vertical-align: middle;
-  line-height: 1.32;
-  overflow-wrap: anywhere;
+  line-height: 1.35;
+  overflow-wrap: break-word;
   word-break: break-word;
+  box-sizing: border-box;
 }
 
 .kardex-info-table-left th {
-  width: 34%;
+  width: 31%;
 }
 
 .kardex-info-table-right th {
-  width: 56%;
+  width: 54%;
 }
 
 .kardex-info-table-right td {
   text-align: center;
   font-weight: 700;
-  padding: 7.5px 10px;
+  padding: 6.5px 10px;
+}
+
+.kardex-val-missing {
+  color: #94a3b8 !important;
+  font-weight: 500 !important;
 }
 
 /* Sección de las 3 Donas */
@@ -521,6 +555,51 @@
   gap: 14px;
   min-height: 128px;
   min-width: 0;
+}
+
+.kardex-chart-card-hours {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kardex-hours-filter-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9999px;
+  background-color: #f1f5f9;
+  border: 1px solid #e2e8f0;
+}
+
+.kardex-hours-filter-btn {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 11px;
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.kardex-hours-filter-btn:hover {
+  color: #111827;
+}
+
+.kardex-hours-filter-btn.active {
+  background-color: #6d0f2e;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(109, 15, 46, 0.25);
+}
+
+.kardex-hours-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  width: 100%;
 }
 
 .kardex-chart-legend {

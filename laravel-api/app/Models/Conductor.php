@@ -80,7 +80,8 @@ class Conductor extends Model
         'descansos_detalle',
         'vacaciones_detalle',
         'incapacidades_detalle',
-        'asistencias_detalle'
+        'asistencias_detalle',
+        'capacitaciones_detalle'
     ];
 
     protected $casts = [
@@ -95,6 +96,7 @@ class Conductor extends Model
         'vacaciones_detalle' => 'array',
         'incapacidades_detalle' => 'array',
         'asistencias_detalle' => 'array',
+        'capacitaciones_detalle' => 'array',
     ];
 
     public function setTarjetonAttribute($value)

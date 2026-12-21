@@ -30,8 +30,9 @@ const BADGE_ESTATUS_SEG = {
 
 const ETIQUETAS_RESPONSABILIDAD = {
   PENDIENTE: 'Pendiente de dictamen',
-  CONDUCTOR: 'Conductor',
-  TERCERO: 'Tercero',
+  CONDUCTOR: 'Responsable (Conductor)',
+  TERCERO: 'Particular (Tercero)',
+  CADA_QUIEN: 'Cada quien su daño',
   COMPARTIDA: 'Compartida',
   NO_APLICA: 'No aplica',
 };

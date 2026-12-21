@@ -8,6 +8,7 @@ import API_BASE from '../../config/api';
 import './Operadores.css';
 import InfoGeneralOperador from './InfoGeneralOperador';
 import KardexExpedienteT6 from './KardexExpedienteT6';
+import { acquireBodyScrollLock, invalidateConductorKardexCache } from '../../utils/generarPDFExpedienteConductor';
 import AppleDatePicker from '../Mantenimiento/components/AppleDatePicker';
 import GeneracionGafete from './GeneracionGafete';
 import EstadisticasOperadores from './EstadisticasOperadores';
@@ -15,6 +16,7 @@ import GestionFaltasOperadores from './GestionFaltasOperadores';
 import ItinerarioAsistencias from './ItinerarioAsistencias';
 import ReporteriaVigencias from './ReporteriaVigencias';
 import ModalAsignarFechas from './ModalAsignarFechas';
+import ModalCapacitacionesConductor from './ModalCapacitacionesConductor';
 import LoaderBusAcotma from '../../components/PantallaCarga/LoaderBusAcotma';
 import PantallaCargaAcotma from '../../components/PantallaCarga/PantallaCargaAcotma';
 
@@ -392,7 +394,7 @@ export default function Operadores() {
   const [filterTipo, setFilterTipo] = useState('');
   const [filterEstadoServicio, setFilterEstadoServicio] = useState('');
   const [soloBajasKardex, setSoloBajasKardex] = useState(false);
-  const [kardexViewMode, setKardexViewMode] = useState('expediente'); // 'expediente' | 'tabla'
+  const [kardexViewMode, setKardexViewMode] = useState('tabla'); // 'tabla' | 'expediente'
   const [selectedKardexConductor, setSelectedKardexConductor] = useState(null);
   const [showKardexSuggestions, setShowKardexSuggestions] = useState(false);
   const navigate = useNavigate();
@@ -607,7 +609,22 @@ export default function Operadores() {
   const [detailsType, setDetailsType] = useState(''); // 'amonestaciones' or 'reconocimientos'
   const [detailsConductor, setDetailsConductor] = useState(null);
   const [newDetailMotivo, setNewDetailMotivo] = useState('');
+  const [newSiniestroFecha, setNewSiniestroFecha] = useState(() => new Date().toISOString().split('T')[0]);
+  const [newSiniestroTipo, setNewSiniestroTipo] = useState('Choque');
+  const [newSiniestroTipoCustom, setNewSiniestroTipoCustom] = useState('');
+  const [newSiniestroResponsabilidad, setNewSiniestroResponsabilidad] = useState('CONDUCTOR');
   const [savingDetail, setSavingDetail] = useState(false);
+
+  // Modal Acumulativo de Capacitaciones (Fecha -> Curso -> Horas)
+  const [capModalOpen, setCapModalOpen] = useState(false);
+  const [capModalConductor, setCapModalConductor] = useState(null);
+  const [capModalInitialFecha, setCapModalInitialFecha] = useState('');
+
+  const openCapacitacionModal = useCallback((c, fechaPreseleccionada = '') => {
+    setCapModalConductor(c);
+    setCapModalInitialFecha(fechaPreseleccionada || '');
+    setCapModalOpen(true);
+  }, []);
 
   const getDetailArray = (conductor, type) => {
     if (!conductor) return [];
@@ -669,6 +686,10 @@ export default function Operadores() {
     setDetailsType(type);
     setDetailsConductor(c);
     setNewDetailMotivo('');
+    setNewSiniestroFecha(new Date().toISOString().split('T')[0]);
+    setNewSiniestroTipo('Choque');
+    setNewSiniestroTipoCustom('');
+    setNewSiniestroResponsabilidad('CONDUCTOR');
     setShowDetailsModal(true);
   }, []);
 
@@ -684,7 +705,31 @@ export default function Operadores() {
     setSavingDetail(true);
     const fieldName = `${detailsType}_detalle`;
     const existing = getDetailArray(detailsConductor, detailsType);
-    const newDetail = { id: Date.now(), motivo: newDetailMotivo.trim(), fecha: new Date().toISOString() };
+
+    let newDetail;
+    if (detailsType === 'accidentes_siniestros') {
+      const respMap = {
+        CONDUCTOR: 'Conductor',
+        TERCERO: 'Particular',
+        CADA_QUIEN: 'Cada quien su daño'
+      };
+      const tipoFinal = newSiniestroTipo === 'Otro'
+        ? (newSiniestroTipoCustom.trim() || 'Otro Siniestro')
+        : newSiniestroTipo;
+
+      newDetail = {
+        id: Date.now(),
+        fecha: newSiniestroFecha || new Date().toISOString().split('T')[0],
+        tipo: tipoFinal,
+        tipo_label: tipoFinal,
+        responsabilidad: newSiniestroResponsabilidad,
+        responsable: respMap[newSiniestroResponsabilidad] || 'Conductor',
+        motivo: newDetailMotivo.trim()
+      };
+    } else {
+      newDetail = { id: Date.now(), motivo: newDetailMotivo.trim(), fecha: new Date().toISOString() };
+    }
+
     const updatedDetails = [...existing, newDetail];
 
     try {
@@ -699,6 +744,7 @@ export default function Operadores() {
       if (!res.ok) throw new Error('Error al guardar detalle');
 
       setNewDetailMotivo('');
+      invalidateConductorKardexCache(detailsConductor.id);
       fetchConductores(true); // silent fetch para no recargar visualmente el fondo
 
       setDetailsConductor({
@@ -731,6 +777,7 @@ export default function Operadores() {
       });
       if (!res.ok) throw new Error('Error al eliminar detalle');
 
+      invalidateConductorKardexCache(detailsConductor.id);
       fetchConductores(true); // silent fetch para no parpadear toda la tabla
       setDetailsConductor({
         ...detailsConductor,
@@ -797,6 +844,7 @@ export default function Operadores() {
     if (!res.ok) {
       throw new Error('Error al guardar');
     }
+    invalidateConductorKardexCache(id);
   };
 
   // Carga inicial y limpieza de peticiones al desmontar
@@ -809,18 +857,12 @@ export default function Operadores() {
     };
   }, []);
 
-  // Bloquear scroll de fondo cuando hay modales abiertos
+  // Bloqueo seguro por referencia: nunca deja trabado el scroll al cerrar modales
   useEffect(() => {
-    const isAnyModalOpen = showDetailsModal || showEditModal || showAddModal;
-    if (isAnyModalOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [showDetailsModal, showEditModal, showAddModal]);
+    const isAnyModalOpen = showDetailsModal || showEditModal || showAddModal || modalFaltasOpen || capModalOpen;
+    if (!isAnyModalOpen) return undefined;
+    return acquireBodyScrollLock();
+  }, [showDetailsModal, showEditModal, showAddModal, modalFaltasOpen, capModalOpen]);
 
   const handleOpenAddModal = () => {
     setNombres('');
@@ -1116,6 +1158,7 @@ export default function Operadores() {
         }
       }
 
+      invalidateConductorKardexCache(selectedConductor.id);
       setShowEditModal(false);
       Swal.fire({
         icon: 'success',
@@ -1740,6 +1783,8 @@ export default function Operadores() {
               conductor={selectedKardexConductor}
               onClearSelection={handleClearKardexSelection}
               onOpenManageDetails={openDetailsModal}
+              onOpenCapacitaciones={openCapacitacionModal}
+              onEditConductor={handleOpenEditModal}
               canEdit={canEdit}
             />
           ) : (
@@ -1879,7 +1924,7 @@ export default function Operadores() {
                                 value={c.ultima_capacitacion || ''}
                                 disableFuture={true}
                                 onChange={(val) => {
-                                  autoSaveField(c.id, 'ultima_capacitacion', val);
+                                  openCapacitacionModal(c, val);
                                 }}
                               />
                             </div>
@@ -2855,9 +2900,26 @@ export default function Operadores() {
                     }}
                   >
                     <div>
+                      {detailsType === 'accidentes_siniestros' && (d.tipo_label || d.tipo || d.responsable || d.responsabilidad) && (
+                        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
+                          {(d.tipo_label || d.tipo) && (
+                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.1rem 0.5rem', borderRadius: '9999px', background: '#fce7f3', color: '#831843' }}>
+                              {d.tipo_label || d.tipo}
+                            </span>
+                          )}
+                          {(d.responsable && d.responsable !== 'Por definir') || (d.responsabilidad && String(d.responsabilidad).toUpperCase() !== 'PENDIENTE') ? (
+                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.1rem 0.5rem', borderRadius: '9999px', background: '#e0f2fe', color: '#075985' }}>
+                              Daños / Resp.: {
+                                (d.responsable && d.responsable !== 'Por definir' ? d.responsable : null) ||
+                                ({ CONDUCTOR: 'Conductor', TERCERO: 'Particular', CADA_QUIEN: 'Cada quien su daño', COMPARTIDA: 'Cada quien su daño' }[String(d.responsabilidad).toUpperCase()] || d.responsabilidad)
+                              }
+                            </span>
+                          ) : null}
+                        </div>
+                      )}
                       <strong style={{ display: 'block', color: '#333' }}>{d.motivo || `Registro de ${detailsType}`}</strong>
                       <span style={{ fontSize: '0.8rem', color: '#888' }}>
-                        {d.fecha ? new Date(d.fecha.includes('T') ? d.fecha : `${d.fecha}T00:00:00`).toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Fecha no disponible'}
+                        {d.fecha ? new Date(d.fecha.includes('T') ? d.fecha : `${d.fecha}T00:00:00`).toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric' }) : 'Fecha no disponible'}
                       </span>
                     </div>
                     <button
@@ -2905,9 +2967,70 @@ export default function Operadores() {
                 </button>
               ) : (
                 <form onSubmit={handleAddDetail}>
+                  {detailsType === 'accidentes_siniestros' && (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label">Fecha del siniestro</label>
+                          <AppleDatePicker
+                            value={newSiniestroFecha}
+                            onChange={setNewSiniestroFecha}
+                            disableFuture={true}
+                          />
+                        </div>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label">Daños / Responsable</label>
+                          <select
+                            className="modal-input"
+                            style={{ width: '100%', padding: '0.6rem' }}
+                            value={newSiniestroResponsabilidad}
+                            onChange={(e) => setNewSiniestroResponsabilidad(e.target.value)}
+                          >
+                            <option value="CONDUCTOR">Responsable (Conductor)</option>
+                            <option value="TERCERO">Particular (Tercero)</option>
+                            <option value="CADA_QUIEN">Cada quien su daño</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: '0.75rem' }}>
+                        <label className="form-label">Tipo de siniestro</label>
+                        <select
+                          className="modal-input"
+                          style={{ width: '100%', padding: '0.6rem' }}
+                          value={newSiniestroTipo}
+                          onChange={(e) => setNewSiniestroTipo(e.target.value)}
+                        >
+                          <option value="Corte de circulación">Corte de circulación</option>
+                          <option value="Alcance">Alcance</option>
+                          <option value="Roce lateral">Roce lateral</option>
+                          <option value="Choque">Choque</option>
+                          <option value="Accidente Vial">Accidente Vial</option>
+                          <option value="Atropellamiento">Atropellamiento</option>
+                          <option value="Percance Operativo">Percance Operativo</option>
+                          <option value="Otro">Otro (especificar)</option>
+                        </select>
+                      </div>
+
+                      {newSiniestroTipo === 'Otro' && (
+                        <div className="form-group" style={{ marginBottom: '0.75rem' }}>
+                          <label className="form-label">Especificar tipo</label>
+                          <input
+                            type="text"
+                            className="modal-input"
+                            style={{ width: '100%', padding: '0.6rem' }}
+                            value={newSiniestroTipoCustom}
+                            onChange={(e) => setNewSiniestroTipoCustom(e.target.value)}
+                            placeholder="Ej. Impacto contra objeto fijo..."
+                            required
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
                   <div className="form-group" style={{ marginBottom: '1rem' }}>
-                    <label className="form-label">Nuevo Motivo</label>
-                    <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={newDetailMotivo} onChange={(e) => setNewDetailMotivo(e.target.value.toUpperCase())} placeholder="Ej. Motivo del registro..." required />
+                    <label className="form-label">{detailsType === 'accidentes_siniestros' ? 'Descripción / Motivo' : 'Nuevo Motivo'}</label>
+                    <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={newDetailMotivo} onChange={(e) => setNewDetailMotivo(e.target.value.toUpperCase())} placeholder={detailsType === 'accidentes_siniestros' ? 'Ej. Detalle de hechos y daños...' : 'Ej. Motivo del registro...'} required />
                   </div>
                   <button type="submit" className="btn-save" style={{ width: '100%', padding: '0.75rem', opacity: savingDetail ? 0.7 : 1, cursor: savingDetail ? 'wait' : 'pointer' }} disabled={savingDetail}>
                     {savingDetail ? 'Guardando registro...' : 'Agregar Registro'}
@@ -2932,6 +3055,35 @@ export default function Operadores() {
         onSuccess={() => {
           setModalFaltasOpen(false);
           fetchConductores();
+        }}
+      />
+
+      <ModalCapacitacionesConductor
+        isOpen={capModalOpen}
+        onClose={() => setCapModalOpen(false)}
+        conductor={capModalConductor}
+        initialFecha={capModalInitialFecha}
+        getAuthHeaders={getAuthHeaders}
+        canEdit={canEdit}
+        onSaved={({ conductorId, capacitaciones_detalle, ultima_capacitacion }) => {
+          setConductores((prev) =>
+            prev.map((item) =>
+              item.id === conductorId
+                ? { ...item, capacitaciones_detalle, ultima_capacitacion }
+                : item
+            )
+          );
+          setCapModalConductor((prev) =>
+            prev?.id === conductorId
+              ? { ...prev, capacitaciones_detalle, ultima_capacitacion }
+              : prev
+          );
+          setSelectedKardexConductor((prev) =>
+            prev?.id === conductorId
+              ? { ...prev, capacitaciones_detalle, ultima_capacitacion }
+              : prev
+          );
+          fetchConductores(true);
         }}
       />
     </div>
