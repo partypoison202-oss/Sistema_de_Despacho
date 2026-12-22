@@ -168,6 +168,20 @@ const menuItems = [
     color: 'red',
   },
   {
+    id: 'atencion_medica',
+    redirectTo: '/atencion-medica',
+    modulo: 'atencion_medica',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 6v12" />
+        <path d="M6 12h12" />
+        <rect x="3" y="3" width="18" height="18" rx="4" />
+      </svg>
+    ),
+    label: 'Atención Médica',
+    color: 'maroon',
+  },
+  {
     id: 'infraccion',
     redirectTo: '/infraccion/dashboard',
     modulo: 'infraccion',

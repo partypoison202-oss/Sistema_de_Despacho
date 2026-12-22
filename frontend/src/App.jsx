@@ -83,6 +83,7 @@ const PatioDashboard         = lazy(() => lazyRetry(() => import('./pages/Patio/
 const DashboardTitan         = lazy(() => lazyRetry(() => import('./pages/Titan/DashboardTitan')));
 const DetalleUnidadTitan     = lazy(() => lazyRetry(() => import('./pages/Titan/DetalleUnidadTitan')));
 const DashboardSiniestros    = lazy(() => lazyRetry(() => import('./pages/Siniestros/DashboardSiniestros')));
+const AtencionMedica         = lazy(() => lazyRetry(() => import('./pages/AtencionMedica/AtencionMedica')));
 const Mantenimiento          = lazy(() => lazyRetry(() => import('./pages/Mantenimiento/Mantenimiento')));
 const TitanDashboardStats      = lazy(() => lazyRetry(() => import('./pages/Titan/TitanDashboardStats')));
 const AsistenciasT6          = lazy(() => lazyRetry(() => import('./pages/AsistenciasT6/AsistenciasT6')));
@@ -145,6 +146,13 @@ function App() {
             <Route path="/siniestros" element={
               <ProtectedRoute allowedModules={['siniestros', 'titan', 'centro_control']}>
                 <DashboardSiniestros />
+              </ProtectedRoute>
+            } />
+
+            {/* ATENCIÓN MÉDICA Module */}
+            <Route path="/atencion-medica" element={
+              <ProtectedRoute allowedModules={['atencion_medica']}>
+                <AtencionMedica />
               </ProtectedRoute>
             } />
 

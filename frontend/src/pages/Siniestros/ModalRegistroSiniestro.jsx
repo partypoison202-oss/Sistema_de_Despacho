@@ -4,12 +4,8 @@ import API_BASE from '../../config/api';
 
 const TIPOS_EVENTO = [
   { value: 'ACCIDENTE', label: 'Accidente Vial' },
-  { value: 'CHOQUE', label: 'Choque / Alcance' },
+  { value: 'CHOQUE', label: 'Percance' },
   { value: 'ATROPELLADO', label: 'Atropellamiento' },
-  { value: 'PERCANCE', label: 'Percance Operativo' },
-  { value: 'CODIGO_ROJO', label: 'Código Rojo' },
-  { value: 'CODIGO_NARANJA', label: 'Código Naranja' },
-  { value: 'CODIGO_AMBAR', label: 'Código Ámbar' },
   { value: 'OTRO', label: 'Otro Siniestro' },
 ];
 
@@ -37,6 +33,48 @@ const RESPONSABILIDADES = [
   { value: 'NO_APLICA', label: 'No aplica / Caso fortuito' },
 ];
 
+const ESTACIONES_TRONCAL = [
+  'Estación Bicentenario',
+  'Estación Bioparque',
+  'Estación Central de Autobuses',
+  'Estación Centro de Justicia',
+  'Estación Centro Histórico',
+  'Estación Centro Minero',
+  'Estación Cuna del Fútbol',
+  'Estación Efrén Rebolledo',
+  'Estación Ejército Mexicano',
+  'Estación Estadio Hidalgo',
+  'Estación Felipe Ángeles',
+  'Estación Gabriel Mancera',
+  'Estación Hospitales',
+  'Estación Juan C. Doria',
+  'Estación Manuel Dublán',
+  'Estación Matilde',
+  'Estación Niños Héroes',
+  'Estación Parque del Maestro',
+  'Estación Plaza Juárez',
+  'Estación Prepa 1',
+  'Estación Presidente Alemán',
+  'Estación Revolución',
+  'Estación San Antonio',
+  'Estación Santa Julia',
+  'Estación SEPH',
+  'Estación Tecnológico',
+  'Estación Tecnológico de Monterrey',
+  'Estación Tercera Edad',
+  'Estación Vicente Segura',
+  'Estación Zona Plateada',
+  'Terminal Téllez',
+];
+
+function normalizarTexto(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 function buildInitialForm(eventoEditar) {
   const hoy = new Date().toISOString().slice(0, 10);
   const ahora = new Date().toTimeString().slice(0, 5);
@@ -44,6 +82,7 @@ function buildInitialForm(eventoEditar) {
   if (!eventoEditar) {
     return {
       tipo_evento: 'CHOQUE',
+      tipo_evento_otro: '',
       fecha_evento: hoy,
       hora_evento: ahora,
       unidad_id: '',
@@ -84,6 +123,7 @@ function buildInitialForm(eventoEditar) {
   const d = eventoEditar.detalle || {};
   return {
     tipo_evento: eventoEditar.tipo_evento || 'ACCIDENTE',
+    tipo_evento_otro: '',
     fecha_evento: (eventoEditar.fecha || hoy).slice(0, 10),
     hora_evento: eventoEditar.hora || '',
     unidad_id: eventoEditar.unidad_id ? String(eventoEditar.unidad_id) : '',
@@ -134,11 +174,10 @@ export default function ModalRegistroSiniestro({
   const [mostrarListaUnidad, setMostrarListaUnidad] = useState(false);
   const [busqConductor, setBusqConductor] = useState('');
   const [mostrarListaConductor, setMostrarListaConductor] = useState(false);
+  const [mostrarListaEstacion, setMostrarListaEstacion] = useState(false);
   const [fotosNuevas, setFotosNuevas] = useState([]);
   const [previews, setPreviews] = useState([]);
   const [guardando, setGuardando] = useState(false);
-  const [antecedentesPrevios, setAntecedentesPrevios] = useState(null);
-  const [cargandoAntecedentes, setCargandoAntecedentes] = useState(false);
 
   useEffect(() => {
     if (!abierto) return;
@@ -154,6 +193,7 @@ export default function ModalRegistroSiniestro({
     setPreviews([]);
     setMostrarListaUnidad(false);
     setMostrarListaConductor(false);
+    setMostrarListaEstacion(false);
   }, [abierto, eventoEditar]);
 
   // Limpiar URLs de preview al desmontar o cambiar
@@ -163,47 +203,37 @@ export default function ModalRegistroSiniestro({
     };
   }, [previews]);
 
-  // Consultar antecedentes rápidos del conductor seleccionado
-  useEffect(() => {
-    if (!abierto || !form.conductor_id) {
-      setAntecedentesPrevios(null);
-      return;
-    }
-    let cancelado = false;
-    const cargar = async () => {
-      setCargandoAntecedentes(true);
-      try {
-        const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-        const res = await fetch(`${API_BASE}/api/siniestros/conductor/${form.conductor_id}`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-        });
-        if (!res.ok) return;
-        const json = await res.json();
-        if (!cancelado) setAntecedentesPrevios(json);
-      } catch {
-        // Silencioso
-      } finally {
-        if (!cancelado) setCargandoAntecedentes(false);
-      }
-    };
-    cargar();
-    return () => {
-      cancelado = true;
-    };
-  }, [abierto, form.conductor_id]);
-
   const unidadesFiltradas = useMemo(() => {
     const q = busqUnidad.trim().toLowerCase();
     const lista = catalogos?.unidades || [];
     if (!q) return lista.slice(0, 25);
-    return lista
-      .filter(
-        (u) =>
-          String(u.numero_eco || '').toLowerCase().includes(q) ||
-          String(u.tipo || '').toLowerCase().includes(q) ||
-          String(u.ruta_actual || '').toLowerCase().includes(q)
-      )
-      .slice(0, 25);
+
+    const qSinCeros = q.replace(/^0+/, '') || q;
+
+    const conPuntaje = [];
+    for (const u of lista) {
+      const eco = String(u.numero_eco || '').toLowerCase();
+      const ecoSinCeros = eco.replace(/^0+/, '') || eco;
+      const tipo = String(u.tipo || '').toLowerCase();
+      const ruta = String(u.ruta_actual || '').toLowerCase();
+
+      let score = 0;
+      if (eco === q || ecoSinCeros === qSinCeros) score = 4;
+      else if (eco.startsWith(q) || ecoSinCeros.startsWith(qSinCeros)) score = 3;
+      else if (eco.includes(q) || ecoSinCeros.includes(qSinCeros)) score = 2;
+      else if (tipo.includes(q) || ruta.includes(q)) score = 1;
+
+      if (score > 0) {
+        conPuntaje.push({ u, score, eco });
+      }
+    }
+
+    conPuntaje.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.eco.localeCompare(b.eco, 'es', { numeric: true });
+    });
+
+    return conPuntaje.slice(0, 25).map((item) => item.u);
   }, [catalogos?.unidades, busqUnidad]);
 
   const conductoresFiltrados = useMemo(() => {
@@ -218,6 +248,12 @@ export default function ModalRegistroSiniestro({
       )
       .slice(0, 25);
   }, [catalogos?.conductores, busqConductor]);
+
+  const estacionesFiltradas = useMemo(() => {
+    const q = normalizarTexto(form.estacion_hecho);
+    if (!q) return ESTACIONES_TRONCAL;
+    return ESTACIONES_TRONCAL.filter((est) => normalizarTexto(est).includes(q));
+  }, [form.estacion_hecho]);
 
   if (!abierto) return null;
 
@@ -268,7 +304,6 @@ export default function ModalRegistroSiniestro({
 
   const handleLimpiarConductor = () => {
     setBusqConductor('');
-    setAntecedentesPrevios(null);
     setForm((prev) => ({
       ...prev,
       conductor_id: '',
@@ -308,8 +343,8 @@ export default function ModalRegistroSiniestro({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.ubicacion.trim()) {
-      Swal.fire('Campo requerido', 'Indica la ubicación donde ocurrió el siniestro.', 'warning');
+    if (form.tipo_evento === 'OTRO' && !form.tipo_evento_otro.trim()) {
+      Swal.fire('Campo requerido', 'Especifica el tipo de siniestro.', 'warning');
       return;
     }
     if (!form.descripcion_hechos.trim() || form.descripcion_hechos.trim().length < 5) {
@@ -322,7 +357,16 @@ export default function ModalRegistroSiniestro({
       const token = localStorage.getItem('token') || sessionStorage.getItem('token');
       const fd = new FormData();
 
-      Object.entries(form).forEach(([key, val]) => {
+      const payload = { ...form };
+      if (payload.tipo_evento === 'OTRO' && payload.tipo_evento_otro.trim()) {
+        const prefijo = `Tipo de siniestro: ${payload.tipo_evento_otro.trim()}`;
+        payload.observaciones = payload.observaciones.trim()
+          ? `${prefijo}\n${payload.observaciones.trim()}`
+          : prefijo;
+      }
+      delete payload.tipo_evento_otro;
+
+      Object.entries(payload).forEach(([key, val]) => {
         if (key === 'asistencia_sitio') {
           fd.append('asistencia_sitio', JSON.stringify(Array.isArray(val) ? val : []));
         } else if (val !== '' && val !== null && val !== undefined) {
@@ -407,7 +451,40 @@ export default function ModalRegistroSiniestro({
                 <span>Tipo de siniestro *</span>
                 <select
                   value={form.tipo_evento}
-                  onChange={(e) => setField('tipo_evento', e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setForm((prev) => ({
+                      ...prev,
+                      tipo_evento: val,
+                      tipo_evento_otro: val === 'OTRO' ? prev.tipo_evento_otro : '',
+                      ...(val !== 'ATROPELLADO'
+                        ? {
+                            lesionados_cantidad: 0,
+                            fallecidos_cantidad: 0,
+                            amerita_traslado: '',
+                            nombres_afectados: '',
+                          }
+                        : {}),
+                      ...(val !== 'CHOQUE'
+                        ? {
+                            tercero_nombre: '',
+                            tercero_vehiculo: '',
+                            tercero_placas: '',
+                            tercero_telefono: '',
+                            con_seguro: '',
+                            aseguradora: '',
+                            numero_siniestro_aseguradora: '',
+                            responsabilidad: 'PENDIENTE',
+                            autoridad_interviniente: '',
+                            puesto_disposicion: '',
+                            estatus_legal: '',
+                            asistencia_sitio: [],
+                            estatus_seguimiento: 'ABIERTO',
+                            observaciones: '',
+                          }
+                        : {}),
+                    }));
+                  }}
                   required
                 >
                   {TIPOS_EVENTO.map((t) => (
@@ -417,6 +494,21 @@ export default function ModalRegistroSiniestro({
                   ))}
                 </select>
               </label>
+
+              {form.tipo_evento === 'OTRO' && (
+                <label className="siniestros-field">
+                  <span>Especificar otro siniestro *</span>
+                  <input
+                    type="text"
+                    value={form.tipo_evento_otro}
+                    onChange={(e) => setField('tipo_evento_otro', e.target.value)}
+                    placeholder="Escribe el tipo de siniestro..."
+                    maxLength={100}
+                    required
+                    autoFocus
+                  />
+                </label>
+              )}
 
               <label className="siniestros-field">
                 <span>Fecha del evento *</span>
@@ -446,7 +538,9 @@ export default function ModalRegistroSiniestro({
                   type="text"
                   value={busqUnidad}
                   placeholder="Buscar unidad (ej. 102, ECO-05)..."
+                  autoComplete="off"
                   onFocus={() => setMostrarListaUnidad(true)}
+                  onBlur={() => setTimeout(() => setMostrarListaUnidad(false), 150)}
                   onChange={(e) => {
                     setBusqUnidad(e.target.value);
                     setField('numero_economico', e.target.value);
@@ -461,7 +555,10 @@ export default function ModalRegistroSiniestro({
                         key={u.id}
                         type="button"
                         className="siniestros-autocomplete__item"
-                        onClick={() => handleSeleccionarUnidad(u)}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleSeleccionarUnidad(u);
+                        }}
                       >
                         <div>
                           <strong>{u.numero_eco}</strong>
@@ -495,7 +592,7 @@ export default function ModalRegistroSiniestro({
               </label>
 
               <label className="siniestros-field">
-                <span>Corrida / Turno</span>
+                <span>Corrida</span>
                 <input
                   type="text"
                   value={form.corrida}
@@ -508,7 +605,7 @@ export default function ModalRegistroSiniestro({
             {/* Conductor vinculado automáticamente */}
             <div className="siniestros-field relative">
               <div className="flex items-center justify-between gap-2">
-                <span>Persona Conductora (Vinculación automática al expediente T6)</span>
+                <span>Persona Conductora</span>
                 {form.conductor_id && (
                   <button
                     type="button"
@@ -523,7 +620,12 @@ export default function ModalRegistroSiniestro({
                 type="text"
                 value={busqConductor}
                 placeholder="Buscar conductor por nombre o número de tarjetón..."
+                autoComplete="off"
                 onFocus={() => setMostrarListaConductor(true)}
+                onBlur={() => setTimeout(() => setMostrarListaConductor(false), 150)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setMostrarListaConductor(false);
+                }}
                 onChange={(e) => {
                   setBusqConductor(e.target.value);
                   setField('conductor_id', '');
@@ -538,70 +640,25 @@ export default function ModalRegistroSiniestro({
                       key={c.id}
                       type="button"
                       className="siniestros-autocomplete__item"
-                      onClick={() => handleSeleccionarConductor(c)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSeleccionarConductor(c);
+                      }}
                     >
                       <div>
                         <strong>T-{c.tarjeton}</strong>
                         <span className="ml-1.5">{c.nombre}</span>
                       </div>
                       <span
-                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                          c.accidentes_siniestros > 0
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${c.accidentes_siniestros > 0
                             ? 'bg-amber-100 text-amber-800'
                             : 'bg-slate-100 text-slate-600'
-                        }`}
+                          }`}
                       >
                         {c.accidentes_siniestros} antecedente(s)
                       </span>
                     </button>
                   ))}
-                </div>
-              )}
-
-              {form.conductor_id && (
-                <div className="siniestros-conductor-banner">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div>
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#601a2a] block">
-                        Vínculo automático al expediente individual
-                      </span>
-                      <strong className="text-sm text-slate-900">
-                        T-{form.conductor_tarjeton} · {form.conductor_nombre}
-                      </strong>
-                    </div>
-                    <div className="text-xs text-slate-700 font-semibold">
-                      {cargandoAntecedentes ? (
-                        'Consultando antecedentes...'
-                      ) : antecedentesPrevios ? (
-                        <>
-                          Antecedentes previos:{' '}
-                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold">
-                            {antecedentesPrevios.resumen?.total ?? 0}
-                          </span>
-                          {(antecedentesPrevios.resumen?.abiertos ?? 0) > 0 && (
-                            <span className="ml-1.5 text-amber-700">
-                              ({antecedentesPrevios.resumen.abiertos} en seguimiento)
-                            </span>
-                          )}
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
-                  {antecedentesPrevios?.siniestros?.length > 0 && (
-                    <div className="mt-2 pt-2 border-t border-rose-200/70 space-y-1">
-                      <span className="text-[11px] font-semibold text-slate-500">Últimos antecedentes registrados:</span>
-                      {antecedentesPrevios.siniestros.slice(0, 3).map((ant) => (
-                        <div key={ant.id} className="text-xs text-slate-700 flex items-center justify-between gap-2">
-                          <span className="truncate">
-                            <strong>{ant.fecha}</strong> · {ant.tipo_label} ({ant.numero_economico}) — {ant.resumen}
-                          </span>
-                          <span className="text-[10px] font-bold uppercase text-slate-500 shrink-0">
-                            {ant.estatus_seguimiento || 'Registrado'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -613,25 +670,51 @@ export default function ModalRegistroSiniestro({
 
             <div className="siniestros-form-grid siniestros-form-grid--2">
               <label className="siniestros-field">
-                <span>Ubicación exacta / Crucero / Dirección *</span>
+                <span>Ubicación exacta / Crucero / Dirección</span>
                 <input
                   type="text"
                   value={form.ubicacion}
                   onChange={(e) => setField('ubicacion', e.target.value)}
                   placeholder="Ej. Blvd. Felipe Ángeles altura Estación Zona Plateada"
-                  required
                 />
               </label>
 
-              <label className="siniestros-field">
+              <div className="siniestros-field relative">
                 <span>Estación o punto de referencia</span>
                 <input
                   type="text"
                   value={form.estacion_hecho}
-                  onChange={(e) => setField('estacion_hecho', e.target.value)}
                   placeholder="Ej. Estación Matilde / Terminal Téllez"
+                  autoComplete="off"
+                  onFocus={() => setMostrarListaEstacion(true)}
+                  onBlur={() => setTimeout(() => setMostrarListaEstacion(false), 150)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setMostrarListaEstacion(false);
+                  }}
+                  onChange={(e) => {
+                    setField('estacion_hecho', e.target.value);
+                    setMostrarListaEstacion(true);
+                  }}
                 />
-              </label>
+                {mostrarListaEstacion && estacionesFiltradas.length > 0 && (
+                  <div className="siniestros-autocomplete">
+                    {estacionesFiltradas.map((est) => (
+                      <button
+                        key={est}
+                        type="button"
+                        className="siniestros-autocomplete__item"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setField('estacion_hecho', est);
+                          setMostrarListaEstacion(false);
+                        }}
+                      >
+                        <strong>{est}</strong>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <label className="siniestros-field">
@@ -648,80 +731,113 @@ export default function ModalRegistroSiniestro({
 
           {/* SECCIÓN 3: AFECTADOS Y DAÑOS */}
           <div className="siniestros-form-section">
-            <h4 className="siniestros-form-section__title">3. Personas Afectadas y Daños Materiales</h4>
+            <h4 className="siniestros-form-section__title">
+              {form.tipo_evento === 'ATROPELLADO'
+                ? '3. Personas Afectadas y Daños Materiales'
+                : '3. Daños Materiales'}
+            </h4>
 
-            <div className="siniestros-form-grid siniestros-form-grid--4">
-              <label className="siniestros-field">
-                <span>Lesionados</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.lesionados_cantidad}
-                  onChange={(e) => setField('lesionados_cantidad', Math.max(0, Number(e.target.value) || 0))}
-                />
-              </label>
+            {form.tipo_evento === 'ATROPELLADO' ? (
+              <>
+                <div className="siniestros-form-grid siniestros-form-grid--4">
+                  <label className="siniestros-field">
+                    <span>Lesionados</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={form.lesionados_cantidad}
+                      onChange={(e) => setField('lesionados_cantidad', Math.max(0, Number(e.target.value) || 0))}
+                    />
+                  </label>
 
-              <label className="siniestros-field">
-                <span>Fallecidos</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.fallecidos_cantidad}
-                  onChange={(e) => setField('fallecidos_cantidad', Math.max(0, Number(e.target.value) || 0))}
-                />
-              </label>
+                  <label className="siniestros-field">
+                    <span>Fallecidos</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={form.fallecidos_cantidad}
+                      onChange={(e) => setField('fallecidos_cantidad', Math.max(0, Number(e.target.value) || 0))}
+                    />
+                  </label>
 
-              <label className="siniestros-field">
-                <span>¿Amerita traslado?</span>
-                <select
-                  value={form.amerita_traslado}
-                  onChange={(e) => setField('amerita_traslado', e.target.value)}
-                >
-                  <option value="">No especificado</option>
-                  <option value="true">Sí</option>
-                  <option value="false">No</option>
-                </select>
-              </label>
+                  <label className="siniestros-field">
+                    <span>¿Amerita traslado?</span>
+                    <select
+                      value={form.amerita_traslado}
+                      onChange={(e) => setField('amerita_traslado', e.target.value)}
+                    >
+                      <option value="">No especificado</option>
+                      <option value="true">Sí</option>
+                      <option value="false">No</option>
+                    </select>
+                  </label>
 
-              <label className="siniestros-field">
-                <span>Costo estimado daños ($ MXN)</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={form.costo_estimado}
-                  onChange={(e) => setField('costo_estimado', e.target.value)}
-                  placeholder="0.00"
-                />
-              </label>
-            </div>
+                  <label className="siniestros-field">
+                    <span>Costo estimado daños ($ MXN)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={form.costo_estimado}
+                      onChange={(e) => setField('costo_estimado', e.target.value)}
+                      placeholder="0.00"
+                    />
+                  </label>
+                </div>
 
-            <div className="siniestros-form-grid siniestros-form-grid--2">
-              <label className="siniestros-field">
-                <span>Nombres de afectados / Diagnóstico preliminar</span>
-                <input
-                  type="text"
-                  value={form.nombres_afectados}
-                  onChange={(e) => setField('nombres_afectados', e.target.value)}
-                  placeholder="Nombres de personas lesionadas o afectadas (si aplica)"
-                />
-              </label>
+                <div className="siniestros-form-grid siniestros-form-grid--2">
+                  <label className="siniestros-field">
+                    <span>Nombres de afectados / Diagnóstico preliminar</span>
+                    <input
+                      type="text"
+                      value={form.nombres_afectados}
+                      onChange={(e) => setField('nombres_afectados', e.target.value)}
+                      placeholder="Nombres de personas lesionadas o afectadas (si aplica)"
+                    />
+                  </label>
 
-              <label className="siniestros-field">
-                <span>Daños en la unidad</span>
-                <input
-                  type="text"
-                  value={form.danos_unidad}
-                  onChange={(e) => setField('danos_unidad', e.target.value)}
-                  placeholder="Ej. Fascia delantera izquierda, espejo lateral, parabrisas..."
-                />
-              </label>
-            </div>
+                  <label className="siniestros-field">
+                    <span>Daños en la unidad</span>
+                    <input
+                      type="text"
+                      value={form.danos_unidad}
+                      onChange={(e) => setField('danos_unidad', e.target.value)}
+                      placeholder="Ej. Fascia delantera izquierda, espejo lateral, parabrisas..."
+                    />
+                  </label>
+                </div>
+              </>
+            ) : (
+              <div className="siniestros-form-grid siniestros-form-grid--2">
+                <label className="siniestros-field">
+                  <span>Costo estimado daños ($ MXN)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={form.costo_estimado}
+                    onChange={(e) => setField('costo_estimado', e.target.value)}
+                    placeholder="0.00"
+                  />
+                </label>
+
+                <label className="siniestros-field">
+                  <span>Daños en la unidad</span>
+                  <input
+                    type="text"
+                    value={form.danos_unidad}
+                    onChange={(e) => setField('danos_unidad', e.target.value)}
+                    placeholder="Ej. Fascia delantera izquierda, espejo lateral, parabrisas..."
+                  />
+                </label>
+              </div>
+            )}
           </div>
 
-          {/* SECCIÓN 4: TERCERO, SEGURO Y SEGUIMIENTO LEGAL */}
-          <div className="siniestros-form-section">
-            <h4 className="siniestros-form-section__title">4. Tercero Involucrado, Seguro y Seguimiento</h4>
+          {/* SECCIÓN 4: TERCERO, SEGURO Y SEGUIMIENTO LEGAL (solo Percance) */}
+          {form.tipo_evento === 'CHOQUE' && (
+            <div className="siniestros-form-section">
+              <h4 className="siniestros-form-section__title">4. Tercero Involucrado, Seguro y Seguimiento</h4>
 
             <div className="siniestros-form-grid siniestros-form-grid--4">
               <label className="siniestros-field">
@@ -890,11 +1006,14 @@ export default function ModalRegistroSiniestro({
                 placeholder="Notas internas, acuerdos reparatorios o indicaciones de seguimiento..."
               />
             </label>
-          </div>
+            </div>
+          )}
 
           {/* SECCIÓN 5: EVIDENCIA FOTOGRÁFICA */}
           <div className="siniestros-form-section">
-            <h4 className="siniestros-form-section__title">5. Evidencia Fotográfica</h4>
+            <h4 className="siniestros-form-section__title">
+              {form.tipo_evento === 'CHOQUE' ? '5. Evidencia Fotográfica' : '4. Evidencia Fotográfica'}
+            </h4>
             <div className="flex flex-wrap items-center gap-3">
               <label className="siniestros-btn siniestros-btn--ghost cursor-pointer">
                 <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">

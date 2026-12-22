@@ -300,6 +300,76 @@ export default function CargaExcel({ isPasteles = false }) {
   const catalogManiobristas = catalogos?.maniobristas || [];
   const catalogRutasObj = catalogos?.rutasObj || { troncales: [], alimentadoras: [] };
 
+  // Conexión con Atención Médica: alertas por restricciones médicas al asignar conductor/relevo
+  const { data: restriccionesMedicasList = [] } = useQuery({
+    queryKey: ['atencion-medica-restricciones'],
+    queryFn: async ({ signal }) => {
+      try {
+        const res = await fetch(`${API_BASE}/api/atencion-medica/restricciones-activas`, {
+          headers: getAuthHeaders(),
+          signal,
+        });
+        if (!res.ok) return [];
+        const json = await res.json().catch(() => ({}));
+        return Array.isArray(json?.restricciones) ? json.restricciones : [];
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 1000 * 60,
+    refetchOnWindowFocus: true,
+  });
+
+  const restriccionesMedicasMap = useMemo(() => {
+    const mapa = {};
+    for (const item of restriccionesMedicasList) {
+      const raw = String(item?.tarjeton || '').trim();
+      const n = parseInt(raw, 10);
+      const tNorm = isNaN(n) ? raw : String(n);
+      if (tNorm) {
+        mapa[tNorm] = item;
+      }
+    }
+    return mapa;
+  }, [restriccionesMedicasList]);
+
+  const verificarRestriccionMedica = async (tarjeton, fila, rol = 'titular') => {
+    const tNorm = normalizeTarjeton(tarjeton);
+    const restriccion = restriccionesMedicasMap[tNorm];
+    if (!restriccion) return true;
+
+    const textoMedico = String(restriccion.restricciones_medicas || '').trim();
+    if (!textoMedico) return true;
+
+    const ecoLabel = fila?.['ECONOMICO'] || 'esta unidad';
+    const rolLabel = rol === 'relevo' ? ' como relevo' : '';
+
+    const detalleHtml = `
+      <div style="text-align:left;font-size:0.9rem;line-height:1.45;">
+        <p style="margin:0 0 8px;">
+          El operador <strong>${restriccion.nombre}</strong> (<strong>T-${restriccion.tarjeton}</strong>)
+          cuenta con una restricción médica registrada en <strong>Atención Médica</strong> (${restriccion.estatus_control_label}).
+        </p>
+        <p style="margin:0;padding:8px 10px;background:#f8fafc;border-left:3px solid #0f766e;border-radius:6px;">
+          <strong>Restricción médica:</strong> ${textoMedico}
+        </p>
+      </div>
+    `;
+
+    const res = await Swal.fire({
+      icon: 'warning',
+      title: 'Restricción Médica del Operador',
+      html: detalleHtml,
+      showCancelButton: true,
+      confirmButtonColor: '#0f766e',
+      cancelButtonColor: '#6b7280',
+      confirmButtonText: `Continuar y asignar${rolLabel} (Unidad ${ecoLabel})`,
+      cancelButtonText: 'Cancelar',
+    });
+
+    return Boolean(res.isConfirmed);
+  };
+
   const fetchDatos = async ({ queryKey, signal }) => {
     const [_key, tab] = queryKey;
     const headers = getAuthHeaders();
@@ -615,6 +685,9 @@ export default function CargaExcel({ isPasteles = false }) {
         }
       }
 
+      const permitidoMedico = await verificarRestriccionMedica(valStr, updatedData[index], 'relevo');
+      if (!permitidoMedico) return;
+
       updatedData[index]['RELEVO_TARJETON'] = valStr;
       updatedData[index]['RELEVO_CONDUCTOR'] = newDriverName;
       setPreviewData(updatedData);
@@ -684,6 +757,9 @@ export default function CargaExcel({ isPasteles = false }) {
         if (!confirm.isConfirmed) return;
         newDriverConductor.estado_servicio = 'en_servicio';
       }
+
+      const permitidoMedico = await verificarRestriccionMedica(valStr, updatedData[index], 'titular');
+      if (!permitidoMedico) return;
 
       if (isPasteles && currentTarjeton && normalizeTarjeton(currentTarjeton) !== normalizeTarjeton(valStr)) {
         await solicitarFaltaSiAplica(currentTarjeton, currentDriverName, currentEco, 'conductor');
