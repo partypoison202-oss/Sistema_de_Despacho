@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════
-   DECORACIÓN FESTIVA FLOTANTE — ACOTMA (Modular y reutilizable por tema)
+   DECORACIÓN FESTIVA FLOTANTE — ACOTMA (Modular y optimizada en GPU)
    0 px en el flujo: no altera tamaños ni estilos de Header ni Menú.
    ═══════════════════════════════════════════════════════════════════ */
 
@@ -14,6 +14,20 @@
   overflow: hidden;
   z-index: var(--deco-z-index, 1005);
   background: transparent;
+  contain: layout style paint;
+}
+
+/* Mantiene los modales y diálogos siempre por encima de la decoración */
+.deco-festiva--detras-modal {
+  z-index: 40 !important;
+}
+
+/* Pausa instantánea cuando sale del viewport, la pestaña se oculta o hay un modal abierto */
+.deco-festiva--pausada *,
+.deco-festiva--pausada *::before,
+.deco-festiva--pausada *::after {
+  animation-play-state: paused !important;
+  will-change: auto !important;
 }
 
 /* ── Alas laterales: se detienen automáticamente antes de los logos del header ── */
@@ -24,7 +38,7 @@
   height: 260px;
   overflow: hidden;
   z-index: 5;
-  filter: drop-shadow(0 4px 8px rgba(10, 26, 15, 0.24));
+  contain: layout style paint;
 }
 
 .deco-festiva__ala--izq {
@@ -35,6 +49,54 @@
   right: 0;
 }
 
+.deco-festiva__ala-escena {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 560px;
+  height: 260px;
+}
+
+.deco-festiva__ala--der .deco-festiva__ala-escena {
+  left: auto;
+  right: 0;
+}
+
+.deco-festiva__ala-escena--flip {
+  transform: scaleX(-1);
+}
+
+.deco-festiva__ala-capa {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 560px;
+  height: 260px;
+  display: block;
+  transform: translateZ(0);
+}
+
+.deco-festiva__ala-capa--fondo {
+  z-index: 1;
+}
+
+.deco-festiva__ala-colgantes {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.deco-festiva__ala-capa--ramas {
+  z-index: 3;
+}
+
+.deco-festiva__ala-luces {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+}
+
+/* Compatibilidad con temas futuros que rendericen un solo SVG en ala */
 .deco-festiva__ala-svg {
   position: absolute;
   top: 0;
@@ -63,6 +125,12 @@
   z-index: 4;
 }
 
+.deco-festiva__centro-escena {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1200 / 175;
+}
+
 .deco-festiva__centro-svg {
   width: 100%;
   height: 175px;
@@ -70,11 +138,21 @@
   overflow: visible;
 }
 
-/* Balanceo sutil para colgantes */
+/* Balanceo sutil en wrappers HTML acelerados por GPU (60fps reales sin repaints SVG) */
 .deco-festiva__colgante {
-  transform-origin: top center;
-  transform-box: fill-box;
+  position: absolute;
+  top: 0;
+  transform-origin: 50% 0%;
+  backface-visibility: hidden;
+  will-change: transform;
   animation: deco-festiva-swing 4.6s ease-in-out infinite;
+}
+
+.deco-festiva__colgante-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
 }
 
 .deco-festiva__colgante--1 { animation-duration: 5.1s; animation-delay: -0.4s; }
@@ -83,10 +161,26 @@
 .deco-festiva__colgante--4 { animation-duration: 3.9s; animation-delay: -0.9s; }
 .deco-festiva__colgante--5 { animation-duration: 4.3s; animation-delay: -1.7s; }
 .deco-festiva__colgante--esfera { animation-duration: 4.2s; animation-delay: -0.6s; }
+.deco-festiva__colgante--esfera-2 { animation-duration: 4.6s; animation-delay: -2.3s; }
 
-/* Destello cálido de luces */
+/* Destello cálido de luces en CSS puro (solo opacity en GPU) */
+.deco-festiva__luz-dot {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    #ffffff 0%,
+    #ffffff 18%,
+    rgba(254, 240, 138, 0.88) 38%,
+    rgba(253, 224, 71, 0) 74%
+  );
+  animation: deco-festiva-twinkle 2.6s ease-in-out infinite;
+  will-change: opacity;
+}
+
 .deco-festiva__destello {
-  animation: deco-festiva-twinkle 2.4s ease-in-out infinite;
+  animation: deco-festiva-twinkle 2.6s ease-in-out infinite;
 }
 
 /* ── Carril del vehículo circulando SOBRE el banner superior ── */
@@ -97,25 +191,43 @@
   right: 0;
   height: 58px;
   z-index: 6;
+  contain: layout style;
 }
 
 .deco-festiva__unidad {
   position: absolute;
-  bottom: 1px;
+  bottom: 2px;
   left: 0;
+  will-change: transform;
+  backface-visibility: hidden;
+  animation: deco-festiva-recorrido var(--deco-bus-duracion, 15s) linear infinite;
+}
+
+.deco-festiva__unidad-cuerpo {
+  position: relative;
   display: inline-flex;
   align-items: flex-end;
-  will-change: transform;
-  animation:
-    deco-festiva-recorrido var(--deco-bus-duracion, 15s) linear infinite,
-    deco-festiva-suspension 0.85s ease-in-out infinite;
+  backface-visibility: hidden;
+  animation: deco-festiva-suspension 0.9s ease-in-out infinite;
+}
+
+.deco-festiva__sombra {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -2px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.42) 0%, transparent 72%);
+  z-index: 1;
 }
 
 .deco-festiva__bus {
+  position: relative;
+  z-index: 2;
   width: 126px;
   height: auto;
   display: block;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45));
 }
 
 .deco-festiva__accesorio {
@@ -126,7 +238,6 @@
   height: 24px;
   z-index: 7;
   transform: rotate(7deg);
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
 }
 
 .deco-festiva__accesorio-svg {
@@ -135,20 +246,20 @@
   overflow: visible;
 }
 
-.deco-festiva__pompon {
-  transform-origin: 18px 20px;
-  animation: deco-festiva-pompon 0.85s ease-in-out infinite;
-}
-
 .deco-festiva__faro {
   position: absolute;
   right: -30px;
   bottom: 7px;
   width: 34px;
-  height: 12px;
-  background: linear-gradient(90deg, var(--deco-faro-color, rgba(254, 240, 138, 0.88)) 0%, transparent 100%);
-  clip-path: polygon(0 35%, 100% 0, 100% 100%, 0 65%);
-  filter: blur(1px);
+  height: 14px;
+  z-index: 3;
+  border-radius: 0 50% 50% 0;
+  background: radial-gradient(
+    ellipse at 0% 50%,
+    var(--deco-faro-color, rgba(254, 240, 138, 0.88)) 0%,
+    rgba(254, 240, 138, 0.28) 48%,
+    transparent 82%
+  );
   opacity: 0.92;
 }
 
@@ -166,18 +277,17 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  filter: drop-shadow(0 0 4px var(--estela-glow, rgba(254, 240, 138, 0.9)));
+  backface-visibility: hidden;
   animation: deco-festiva-particula-estela ease-out infinite;
-  will-change: transform, opacity;
 }
 
-/* ── Animaciones ── */
+/* ── Animaciones (100 % propiedades de compositor: transform / opacity) ── */
 @keyframes deco-festiva-swing {
   0%, 100% {
-    transform: rotate(-1.8deg);
+    transform: rotate3d(0, 0, 1, -1.9deg);
   }
   50% {
-    transform: rotate(1.8deg);
+    transform: rotate3d(0, 0, 1, 1.9deg);
   }
 }
 
@@ -192,45 +302,36 @@
 
 @keyframes deco-festiva-recorrido {
   0% {
-    transform: translateX(-170px);
+    transform: translate3d(-170px, 0, 0);
   }
   100% {
-    transform: translateX(calc(100vw + 60px));
+    transform: translate3d(calc(100vw + 60px), 0, 0);
   }
 }
 
 @keyframes deco-festiva-suspension {
   0%, 100% {
-    margin-bottom: 0px;
+    transform: translate3d(0, 0, 0);
   }
   50% {
-    margin-bottom: 1.5px;
-  }
-}
-
-@keyframes deco-festiva-pompon {
-  0%, 100% {
-    transform: rotate(-6deg);
-  }
-  50% {
-    transform: rotate(9deg);
+    transform: translate3d(0, -1.5px, 0);
   }
 }
 
 @keyframes deco-festiva-particula-estela {
   0% {
-    transform: translate(4px, 0) scale(0.45) rotate(0deg);
+    transform: translate3d(4px, 0, 0) scale(0.45) rotate(0deg);
     opacity: 0;
   }
   18% {
-    transform: translate(-8px, calc(var(--estela-dy, -10px) * 0.25)) scale(1.08) rotate(35deg);
+    transform: translate3d(-8px, calc(var(--estela-dy, -10px) * 0.25), 0) scale(1.08) rotate(35deg);
     opacity: 1;
   }
   65% {
     opacity: 0.85;
   }
   100% {
-    transform: translate(-54px, var(--estela-dy, -10px)) scale(0.2) rotate(135deg);
+    transform: translate3d(-54px, var(--estela-dy, -10px), 0) scale(0.2) rotate(135deg);
     opacity: 0;
   }
 }
@@ -296,31 +397,21 @@
   }
 }
 
+/* En equipos con "Reducir movimiento" activado (común en Windows), mantiene adornos estáticos
+   y oculta el vehículo en lugar de dejarlo congelado a la mitad del banner. */
 @media (prefers-reduced-motion: reduce) {
   .deco-festiva__colgante,
+  .deco-festiva__luz-dot,
   .deco-festiva__destello,
-  .deco-festiva__pompon,
+  .deco-festiva__unidad-cuerpo,
   .deco-festiva__particula {
     animation: none;
+    will-change: auto;
   }
 
-  .deco-festiva__unidad {
-    animation: none;
-    left: 50%;
-    transform: translateX(-50%);
+  .deco-festiva__carril {
+    display: none;
   }
-}
-
-/* Mantiene los modales y diálogos siempre por encima de la decoración */
-body:has(
-  .modal-backdrop,
-  .modal-overlay,
-  .ajustes-modal-overlay,
-  [role="dialog"],
-  .fixed.inset-0.z-50:not(.pointer-events-none),
-  .swal2-container
-) .deco-festiva {
-  z-index: 40;
 }
 
 /* Nunca mostrar decoraciones al imprimir reportes */

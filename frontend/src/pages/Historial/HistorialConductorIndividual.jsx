@@ -146,8 +146,9 @@ export default function HistorialConductorIndividual() {
     if (!q) return listaConductores;
     return listaConductores.filter(c => {
       const tarj = String(c.tarjeton || c.numero_tarjeton || '').toLowerCase();
+      const emp = String(c.numero_empleado || '').toLowerCase();
       const nom = `${c.nombres || ''} ${c.apellidos || ''} ${c.nombre || ''}`.toLowerCase();
-      return tarj.includes(q) || nom.includes(q);
+      return tarj.includes(q) || emp.includes(q) || nom.includes(q);
     });
   }, [listaConductores, busquedaConductor]);
 
@@ -229,12 +230,15 @@ export default function HistorialConductorIndividual() {
     const wsResumenData = [
       { 'CAMPO': 'NOMBRE DE CONDUCTOR', 'VALOR': conductor?.nombre_completo || 'DESCONOCIDO' },
       { 'CAMPO': 'TARJETÓN', 'VALOR': conductor?.tarjeton || 'S/N' },
+      { 'CAMPO': 'NÚMERO DE EMPLEADO', 'VALOR': conductor?.numero_empleado || 'No registrado' },
       { 'CAMPO': 'TIPO TARJETÓN', 'VALOR': conductor?.tipo_tarjeton || 'B' },
       { 'CAMPO': 'ESTADO DE SERVICIO', 'VALOR': conductor?.estado_servicio || 'Disponible' },
       { 'CAMPO': 'ESTATUS', 'VALOR': conductor?.estatus || 'Activo' },
+      { 'CAMPO': 'VALIDACIÓN RH / DAF', 'VALOR': conductor?.validacion_rh_daf ? 'CONTRATADO (VALIDADO)' : 'PENDIENTE' },
       { 'CAMPO': 'PUESTO / CATEGORÍA', 'VALOR': `${conductor?.puesto || '-'} / ${conductor?.categoria || '-'}` },
       { 'CAMPO': 'TURNO / JORNADA', 'VALOR': `${conductor?.turno || '-'} / ${conductor?.jornada || '-'}` },
       { 'CAMPO': 'FECHA INGRESO', 'VALOR': conductor?.fecha_ingreso || '-' },
+      { 'CAMPO': 'FECHA DE CONTRATO', 'VALOR': conductor?.fecha_contrato || '-' },
       { 'CAMPO': 'PERIODO CONSULTADO (DESDE)', 'VALOR': rango?.desde || desde },
       { 'CAMPO': 'PERIODO CONSULTADO (HASTA)', 'VALOR': rango?.hasta || hasta },
       { 'CAMPO': 'DÍAS TOTALES EN RANGO', 'VALOR': rango?.dias_totales || 0 },
@@ -788,9 +792,23 @@ export default function HistorialConductorIndividual() {
                   }}>
                     TIPO: {conductorData?.tipo_tarjeton || 'B'}
                   </span>
+                  <span style={{
+                    backgroundColor: conductorData?.validacion_rh_daf ? '#dcfce7' : '#f1f5f9',
+                    color: conductorData?.validacion_rh_daf ? '#166534' : '#64748b',
+                    border: `1px solid ${conductorData?.validacion_rh_daf ? '#86efac' : '#cbd5e1'}`,
+                    fontSize: '0.72rem',
+                    fontWeight: '800',
+                    padding: '0.2rem 0.55rem',
+                    borderRadius: '9999px',
+                    textTransform: 'uppercase'
+                  }}>
+                    {conductorData?.validacion_rh_daf ? '✓ Contratado (RH / DAF)' : 'RH / DAF Pendiente'}
+                  </span>
                 </div>
 
                 <div style={{ display: 'flex', gap: '1.25rem', marginTop: '0.4rem', flexWrap: 'wrap', fontSize: '0.825rem', color: '#64748b' }}>
+                  <span><strong>No. Empleado:</strong> {conductorData?.numero_empleado || 'No registrado'}</span>
+                  <span><strong>Fecha Contrato:</strong> {conductorData?.fecha_contrato ? formatearFechaDiaMesAnio(conductorData.fecha_contrato) : 'No registrada'}</span>
                   <span><strong>Puesto:</strong> {conductorData?.puesto || 'Conductor de Autobús'}</span>
                   <span><strong>Categoría / Turno:</strong> {conductorData?.categoria || 'A'} / {conductorData?.turno || 'Mixto'}</span>
                   <span><strong>Estado:</strong> <span style={{ color: conductorData?.estado_servicio === 'falta' ? '#dc2626' : '#16a34a', fontWeight: '700' }}>{conductorData?.estado_servicio || 'Disponible'}</span></span>

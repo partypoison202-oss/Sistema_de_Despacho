@@ -18,20 +18,27 @@ class BitacoraHelper
         try {
             $hoy = Carbon::today('America/Mexico_City')->toDateString();
 
-            if ($forzar) {
-                DB::table('historial_operativo')
-                    ->where('fecha_historial', $hoy)
-                    ->where('momento', 'INICIO')
-                    ->delete();
+            // Candado atomico nativo PostgreSQL: cero dependencias de archivos, 100% en memoria
+            $lockAcquired = DB::selectOne("SELECT pg_try_advisory_lock(hashtext(?)) as locked", ['ensure_inicio_snapshot_' . $hoy])->locked ?? false;
+            if (!$lockAcquired) {
+                return;
             }
 
-            // Verificar si ya existe el snapshot de INICIO para hoy
-            $existe = DB::table('historial_operativo')
-                ->where('fecha_historial', $hoy)
-                ->where('momento', 'INICIO')
-                ->exists();
+            try {
+                if ($forzar) {
+                    DB::table('historial_operativo')
+                        ->where('fecha_historial', $hoy)
+                        ->where('momento', 'INICIO')
+                        ->delete();
+                }
 
-            if (!$existe) {
+                // Verificar si ya existe el snapshot de INICIO para hoy
+                $existe = DB::table('historial_operativo')
+                    ->where('fecha_historial', $hoy)
+                    ->where('momento', 'INICIO')
+                    ->exists();
+
+                if (!$existe) {
                 $registros = DB::table('informacion_operativa')->get();
 
                 if ($registros->isNotEmpty()) {
@@ -87,11 +94,11 @@ class BitacoraHelper
                         }
 
                         if ($hasHoraSalida) {
-                            $item['hora_salida'] = $registro->hora_salida ?? ($registro->hora_real_salida_patio ?? null);
+                            $item['hora_salida'] = null;
                         }
 
                         if ($hasHoraReal) {
-                            $item['hora_real_salida_patio'] = $registro->hora_real_salida_patio ?? ($registro->hora_salida ?? null);
+                            $item['hora_real_salida_patio'] = null;
                         }
 
                         if ($hasRelevo) {
@@ -168,6 +175,7 @@ class BitacoraHelper
                                         : $v;
                                 }
                             }
+                            unset($rowFiltered['id']);
                             $rowFiltered['estatus'] = 'operacion';
                             $rowFiltered['fecha'] = $hoy;
                             if ($tieneRutaManto) {
@@ -188,6 +196,9 @@ class BitacoraHelper
                         Log::info("Programación inicial capturada para la fecha {$hoy} (" . count($itemsInicial) . " unidades).");
                     }
                 }
+                }
+            } finally {
+                DB::select("SELECT pg_advisory_unlock(hashtext(?))", ['ensure_inicio_snapshot_' . $hoy]);
             }
         } catch (\Exception $e) {
             Log::error('Error en BitacoraHelper::ensureInicioSnapshot: ' . $e->getMessage());

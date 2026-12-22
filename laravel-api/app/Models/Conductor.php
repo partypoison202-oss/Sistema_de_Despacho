@@ -41,6 +41,8 @@ class Conductor extends Model
         'apellidos',
         'tarjeton',
         'tipo_tarjeton',
+        'expedicion_tarjeton',
+        'vencimiento_tarjeton',
         'estado_servicio',
         'estatus',
         'ultima_capacitacion',
@@ -55,6 +57,7 @@ class Conductor extends Model
         'permisos',
         'evaluacion',
         'observaciones',
+        'numero_licencia',
         'vigencia_licencia',
         'sexo',
         'fecha_nacimiento',
@@ -63,6 +66,9 @@ class Conductor extends Model
         'referencia_2',
         'fecha_ingreso',
         'fecha_reingreso',
+        'fecha_contrato',
+        'numero_empleado',
+        'validacion_rh_daf',
         'amonestaciones_detalle',
         'reconocimientos_detalle',
         'permisos_detalle',
@@ -74,7 +80,8 @@ class Conductor extends Model
         'descansos_detalle',
         'vacaciones_detalle',
         'incapacidades_detalle',
-        'asistencias_detalle'
+        'asistencias_detalle',
+        'capacitaciones_detalle'
     ];
 
     protected $casts = [
@@ -89,6 +96,7 @@ class Conductor extends Model
         'vacaciones_detalle' => 'array',
         'incapacidades_detalle' => 'array',
         'asistencias_detalle' => 'array',
+        'capacitaciones_detalle' => 'array',
     ];
 
     public function setTarjetonAttribute($value)
@@ -100,6 +108,32 @@ class Conductor extends Model
         $parts = explode('_BAJA_', $value);
         $parts[0] = str_pad($parts[0], 4, '0', STR_PAD_LEFT);
         $this->attributes['tarjeton'] = implode('_BAJA_', $parts);
+    }
+
+    private function parseBoolValue($value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+        if (is_int($value)) {
+            return $value === 1;
+        }
+        if (is_string($value)) {
+            $v = strtolower(trim($value));
+            return in_array($v, ['1', 'true', 't', 'yes', 'on', 'si', 'sí'], true);
+        }
+        return false;
+    }
+
+    public function setValidacionRhDafAttribute($value)
+    {
+        // PostgreSQL + PDO::ATTR_EMULATE_PREPARES requiere literales 'true'/'false' en lugar de 1/0
+        $this->attributes['validacion_rh_daf'] = $this->parseBoolValue($value) ? 'true' : 'false';
+    }
+
+    public function getValidacionRhDafAttribute($value): bool
+    {
+        return $this->parseBoolValue($value);
     }
 
     public function getNombreAttribute()

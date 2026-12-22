@@ -11,6 +11,7 @@ use App\Http\Controllers\ChecklistController;
 use App\Http\Controllers\API\PlataformaController;
 use App\Http\Controllers\API\TitanController;
 use App\Http\Controllers\API\TitanReporteController;
+use App\Http\Controllers\API\SiniestroController;
 use App\Http\Controllers\API\MantenimientoReporteController;
 use App\Http\Controllers\API\ReservaController;
 use App\Http\Controllers\API\HistorialOperativoController;
@@ -368,6 +369,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/titan/historico', [TitanController::class, 'getAllReportes']);
     Route::post('/titan/reporte', [TitanController::class, 'guardarReporte']);
     Route::get('/titan/{usuarioId}/reportes', [TitanReporteController::class, 'reportesPorTitan']);
+
+    // Rutas para SINIESTROS (Consulta analítica, registro detallado, seguimiento y antecedentes)
+    Route::get('/siniestros/dashboard', [SiniestroController::class, 'dashboard']);
+    Route::get('/siniestros/catalogos', [SiniestroController::class, 'catalogos']);
+    Route::get('/siniestros/conductor/{conductorId}', [SiniestroController::class, 'antecedentesConductor']);
+    Route::post('/siniestros', [SiniestroController::class, 'store']);
+    Route::put('/siniestros/{id}', [SiniestroController::class, 'update']);
+    Route::post('/siniestros/{id}', [SiniestroController::class, 'update']); // Soporta multipart/form-data con fotos
+    Route::delete('/siniestros/{id}', [SiniestroController::class, 'destroy']);
+    Route::post('/siniestros/{id}/seguimientos', [SiniestroController::class, 'agregarSeguimiento']);
 
     // Rutas para PLATAFORMA
     Route::post('/plataforma/movimiento', [PlataformaController::class, 'registrarMovimiento']);

@@ -92,9 +92,12 @@ class FixMantenimientoColumns extends Command
                     EXECUTE 'ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS ultima_conexion timestamp null';
                 END IF;
 
-                -- Inyectar columna fecha_reingreso en tabla conductores si no existe
+                -- Inyectar columnas de seguimiento laboral en tabla conductores si no existen
                 IF EXISTS (SELECT 1 FROM pg_tables WHERE tablename = 'conductores') THEN
                     EXECUTE 'ALTER TABLE conductores ADD COLUMN IF NOT EXISTS fecha_reingreso date null';
+                    EXECUTE 'ALTER TABLE conductores ADD COLUMN IF NOT EXISTS fecha_contrato date null';
+                    EXECUTE 'ALTER TABLE conductores ADD COLUMN IF NOT EXISTS numero_empleado varchar(50) null';
+                    EXECUTE 'ALTER TABLE conductores ADD COLUMN IF NOT EXISTS validacion_rh_daf boolean not null default false';
                 END IF;
 
                 -- Inyectar trigger para sincronización automática de última conexión

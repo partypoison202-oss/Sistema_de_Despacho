@@ -22,7 +22,7 @@ class ConductorController extends Controller
         if (self::$columnsChecked) return;
         self::$columnsChecked = true;
 
-        if (\Illuminate\Support\Facades\Cache::has('conductores_cols_verified')) {
+        if (\Illuminate\Support\Facades\Cache::has('conductores_cols_verified_v3')) {
             return;
         }
 
@@ -36,6 +36,26 @@ class ConductorController extends Controller
                 if (!Schema::hasColumn('conductores', 'tipo_tarjeton')) {
                     Schema::table('conductores', function (Blueprint $table) {
                         $table->string('tipo_tarjeton', 50)->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'expedicion_tarjeton')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->date('expedicion_tarjeton')->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'vencimiento_tarjeton')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->date('vencimiento_tarjeton')->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'numero_licencia')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->string('numero_licencia', 50)->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'vigencia_licencia')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->date('vigencia_licencia')->nullable();
                     });
                 }
                 if (!Schema::hasColumn('conductores', 'foto')) {
@@ -73,8 +93,28 @@ class ConductorController extends Controller
                         $table->date('fecha_reingreso')->nullable()->after('fecha_ingreso');
                     });
                 }
+                if (!Schema::hasColumn('conductores', 'fecha_contrato')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->date('fecha_contrato')->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'numero_empleado')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->string('numero_empleado', 50)->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'validacion_rh_daf')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->boolean('validacion_rh_daf')->default(false);
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'capacitaciones_detalle')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->json('capacitaciones_detalle')->nullable();
+                    });
+                }
             }
-            \Illuminate\Support\Facades\Cache::put('conductores_cols_verified', true, 86400);
+            \Illuminate\Support\Facades\Cache::put('conductores_cols_verified_v3', true, 86400);
         } catch (\Throwable $e) {
             // Manejo silencioso si las columnas ya existen o si el driver de DB rechaza DDL durante GET
         }
@@ -227,14 +267,16 @@ class ConductorController extends Controller
             // Excluir blobs pesados (foto y qr_documento en base64) por defecto para aligerar la respuesta (de 67MB a ~150KB)
             if (!$request->boolean('con_fotos')) {
                 $columns = [
-                    'id', 'tarjeton', 'nombres', 'apellidos', 'tipo_tarjeton', 'estado_servicio', 'estatus',
+                    'id', 'tarjeton', 'nombres', 'apellidos', 'tipo_tarjeton', 'expedicion_tarjeton', 'vencimiento_tarjeton',
+                    'estado_servicio', 'estatus',
                     'ultima_capacitacion', 'proxima_capacitacion', 'accidentes_siniestros', 'faltas', 'retardos',
                     'amonestaciones', 'reconocimientos', 'condicionamientos_juridicos', 'condicionamientos_medicos',
-                    'permutas', 'permisos', 'evaluacion', 'observaciones', 'vigencia_licencia', 'sexo',
+                    'permutas', 'permisos', 'evaluacion', 'observaciones', 'numero_licencia', 'vigencia_licencia', 'sexo',
                     'fecha_nacimiento', 'telefono', 'referencia_1', 'referencia_2', 'fecha_ingreso', 'fecha_reingreso',
+                    'fecha_contrato', 'numero_empleado', 'validacion_rh_daf',
                     'amonestaciones_detalle', 'reconocimientos_detalle', 'permisos_detalle', 'permutas_detalle',
                     'accidentes_siniestros_detalle', 'faltas_detalle', 'retardos_detalle', 'descansos_detalle',
-                    'vacaciones_detalle', 'incapacidades_detalle', 'created_at', 'updated_at',
+                    'vacaciones_detalle', 'incapacidades_detalle', 'capacitaciones_detalle', 'created_at', 'updated_at',
                     DB::raw("CASE WHEN foto IS NOT NULL AND LENGTH(foto) > 0 THEN true ELSE false END as tiene_foto"),
                     DB::raw("CASE WHEN qr_documento IS NOT NULL AND LENGTH(qr_documento) > 0 THEN true ELSE false END as tiene_qr")
                 ];
@@ -392,7 +434,450 @@ class ConductorController extends Controller
         $conductor->tiene_foto = !empty($conductor->foto);
         $conductor->tiene_qr = !empty($conductor->qr_documento);
 
+        // Adjuntar siniestros vinculados directamente desde el módulo de Siniestros (con fotos y seguimientos)
+        try {
+            if (Schema::hasTable('siniestros')) {
+                $tarjetonBase = trim(explode('_BAJA_', (string) ($conductor->tarjeton ?? ''))[0]);
+                $candidatosTarj = array_values(array_unique(array_filter([
+                    $tarjetonBase,
+                    ltrim($tarjetonBase, '0'),
+                    $tarjetonBase !== '' ? str_pad($tarjetonBase, 4, '0', STR_PAD_LEFT) : null,
+                ])));
+
+                $sinRows = DB::table('siniestros')
+                    ->leftJoin('unidades', 'siniestros.unidad_id', '=', 'unidades.id')
+                    ->select(
+                        'siniestros.*',
+                        'unidades.numero_eco as unidad_eco_db',
+                        'unidades.tipo as unidad_tipo_db'
+                    )
+                    ->where(function ($q) use ($conductor, $candidatosTarj) {
+                        $q->where('siniestros.conductor_id', $conductor->id);
+                        if (!empty($candidatosTarj)) {
+                            $q->orWhereIn('siniestros.conductor_tarjeton', $candidatosTarj);
+                        }
+                    })
+                    ->orderBy('siniestros.fecha_evento', 'desc')
+                    ->orderBy('siniestros.id', 'desc')
+                    ->get();
+
+                $sinIds = $sinRows->pluck('id')->values();
+                $fotosMap = $sinIds->isNotEmpty() && Schema::hasTable('siniestros_fotos')
+                    ? DB::table('siniestros_fotos')->whereIn('siniestro_id', $sinIds)->get()->groupBy('siniestro_id')
+                    : collect();
+                $segMap = $sinIds->isNotEmpty() && Schema::hasTable('siniestros_seguimientos')
+                    ? DB::table('siniestros_seguimientos')->whereIn('siniestro_id', $sinIds)->orderBy('fecha', 'desc')->orderBy('id', 'desc')->get()->groupBy('siniestro_id')
+                    : collect();
+
+                $conductor->siniestros_vinculados = $sinRows->map(function ($s) use ($fotosMap, $segMap) {
+                    $fotos = $fotosMap->get($s->id, collect())
+                        ->map(fn ($f) => !empty($f->ruta_foto) ? asset('storage/' . $f->ruta_foto) : null)
+                        ->filter()->values()->all();
+                    $seguimientos = $segMap->get($s->id, collect())
+                        ->map(fn ($sg) => [
+                            'id' => (int) $sg->id,
+                            'fecha' => substr((string) ($sg->fecha ?? $sg->created_at ?? ''), 0, 10),
+                            'estatus_nuevo' => $sg->estatus_nuevo ?? null,
+                            'accion' => $sg->accion ?? 'Seguimiento',
+                            'nota' => $sg->nota ?? '',
+                            'registrado_por' => $sg->registrado_por ?? 'Sistema',
+                            'created_at' => $sg->created_at ?? null,
+                        ])->values()->all();
+
+                    return [
+                        'id' => (int) $s->id,
+                        'folio' => $s->folio,
+                        'tipo_evento' => $s->tipo_evento,
+                        'fecha' => substr((string) $s->fecha_evento, 0, 10),
+                        'hora' => $s->hora_evento,
+                        'unidad' => $s->numero_economico ?: ($s->unidad_eco_db ?: 'S/N'),
+                        'tipo_unidad' => $s->tipo_unidad ?: ($s->unidad_tipo_db ?: 'SIN CLASIFICAR'),
+                        'ruta' => $s->ruta ?: 'Sin ruta',
+                        'ubicacion' => $s->ubicacion ?: 'Sin ubicación',
+                        'descripcion_hechos' => $s->descripcion_hechos,
+                        'lesionados_cantidad' => (int) ($s->lesionados_cantidad ?? 0),
+                        'fallecidos_cantidad' => (int) ($s->fallecidos_cantidad ?? 0),
+                        'danos_unidad' => $s->danos_unidad,
+                        'costo_estimado' => $s->costo_estimado !== null ? (float) $s->costo_estimado : null,
+                        'tercero_nombre' => $s->tercero_nombre,
+                        'tercero_vehiculo' => $s->tercero_vehiculo,
+                        'tercero_placas' => $s->tercero_placas,
+                        'con_seguro' => $s->con_seguro !== null ? (bool) $s->con_seguro : null,
+                        'aseguradora' => $s->aseguradora,
+                        'numero_siniestro_aseguradora' => $s->numero_siniestro_aseguradora,
+                        'responsabilidad' => $s->responsabilidad ?: 'PENDIENTE',
+                        'autoridad_interviniente' => $s->autoridad_interviniente,
+                        'estatus_legal' => $s->estatus_legal,
+                        'estatus_seguimiento' => $s->estatus_seguimiento ?: 'ABIERTO',
+                        'observaciones' => $s->observaciones,
+                        'registrado_por' => $s->registrado_por,
+                        'fotos' => $fotos,
+                        'seguimientos' => $seguimientos,
+                    ];
+                })->values()->all();
+            } else {
+                $conductor->siniestros_vinculados = [];
+            }
+        } catch (\Throwable $e) {
+            $conductor->siniestros_vinculados = [];
+        }
+
+        // Calcular horas laboradas en solo lectura cruzando historial_operativo e informacion_operativa
+        $conductor->horas_trabajadas_resumen = $this->calcularHorasTrabajadasConductor($conductor->tarjeton);
+
         return response()->json($conductor);
+    }
+
+    /**
+     * Convierte una cadena de hora (24h o 12h AM/PM) a minutos transcurridos desde medianoche.
+     * Retorna null si la cadena está vacía o no tiene un formato de hora válido.
+     */
+    private function parsearHoraAMinutos($horaRaw): ?int
+    {
+        if (empty($horaRaw)) {
+            return null;
+        }
+
+        $str = trim((string) $horaRaw);
+        $upper = strtoupper($str);
+        $esPM = str_contains($upper, 'P.M') || str_contains($upper, 'PM');
+        $esAM = str_contains($upper, 'A.M') || str_contains($upper, 'AM');
+
+        // Normalizar separadores (ej. "09 58 09 A.M." -> "09:58:09")
+        $limpia = preg_replace('/[^0-9: ]/', '', $str);
+        $limpia = trim((string) preg_replace('/\s+/', ':', trim((string) $limpia)), ':');
+
+        if (!preg_match('/^(\d{1,2}):(\d{2})(?::(\d{2}))?/', $limpia, $m)) {
+            return null;
+        }
+
+        $horas = (int) $m[1];
+        $minutos = (int) $m[2];
+
+        if ($esPM && $horas < 12) {
+            $horas += 12;
+        } elseif ($esAM && $horas === 12) {
+            $horas = 0;
+        }
+
+        if ($horas < 0 || $horas > 23 || $minutos < 0 || $minutos > 59) {
+            return null;
+        }
+
+        return ($horas * 60) + $minutos;
+    }
+
+    /**
+     * Normaliza un número de tarjetón quitando sufijos de baja y ceros a la izquierda para comparación.
+     */
+    private function normalizarTarjetonParaHoras($tarjeton): string
+    {
+        $base = trim(explode('_BAJA_', (string) ($tarjeton ?? ''))[0]);
+        if ($base === '') {
+            return '';
+        }
+        return ctype_digit($base) ? (ltrim($base, '0') ?: '0') : strtoupper($base);
+    }
+
+    /**
+     * Calcula las horas laboradas reales del conductor en modo SOLO LECTURA (sin alterar BD).
+     * Regla operativa:
+     *  - Titular (numero_tarjeton): inicia en hora_real_salida_patio y termina en relevo_hora (si hubo relevo)
+     *    o en hora_desincorporacion / hora_encierro si no hubo relevo.
+     *  - Relevo (relevo_tarjeton): inicia en relevo_hora y termina en hora_desincorporacion / hora_encierro.
+     * Solo se contabilizan jornadas cerradas que tengan hora de inicio y hora de fin válidas.
+     */
+    private function calcularHorasTrabajadasConductor($tarjeton): array
+    {
+        $metaMensualProgramada = 240;
+        $resumenVacio = [
+            'trabajadas_dia' => 0,
+            'trabajadas_quincena' => 0,
+            'trabajadas_mes' => 0,
+            'programadas_mes' => $metaMensualProgramada,
+            'porcentaje_mes' => 0,
+            'ultima_jornada_horas' => 0,
+            'ultima_jornada_fecha' => null,
+            'semanal_horas' => 0,
+            'promedio_dia_en_dia' => 0,
+            'promedio_dia_quincena' => 0,
+            'promedio_dia_horas' => 0,
+            'dias_operados_dia' => 0,
+            'dias_operados_quincena' => 0,
+            'dias_operados_mes' => 0,
+            'total_historico_horas' => 0,
+            'jornadas_cerradas_total' => 0,
+            'jornadas_recientes' => [],
+        ];
+
+        $tarjetonNorm = $this->normalizarTarjetonParaHoras($tarjeton);
+        if ($tarjetonNorm === '') {
+            return $resumenVacio;
+        }
+
+        $tarjetonBase = trim(explode('_BAJA_', (string) ($tarjeton ?? ''))[0]);
+        $candidatos = array_values(array_unique(array_filter([
+            $tarjetonBase,
+            ltrim($tarjetonBase, '0'),
+            ctype_digit($tarjetonBase) ? str_pad($tarjetonBase, 4, '0', STR_PAD_LEFT) : null,
+        ])));
+
+        if (empty($candidatos)) {
+            return $resumenVacio;
+        }
+
+        try {
+            $hoy = Carbon::today('America/Mexico_City');
+            $hoyFechaStr = $hoy->toDateString();
+            $inicioMes = $hoy->copy()->startOfMonth()->toDateString();
+            // Quincena en curso: 1 al 15 o 16 al fin de mes
+            $inicioQuincena = $hoy->day <= 15
+                ? $hoy->copy()->startOfMonth()->toDateString()
+                : $hoy->copy()->day(16)->toDateString();
+            $finQuincena = $hoy->day <= 15
+                ? $hoy->copy()->day(15)->toDateString()
+                : $hoy->copy()->endOfMonth()->toDateString();
+            $inicioSemana = $hoy->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
+            $finSemana = $hoy->copy()->endOfWeek(Carbon::SUNDAY)->toDateString();
+
+            $agrupadoDiaUnidad = [];
+
+            // 1. Consultar historial_operativo únicamente para las fechas/unidades donde participó el conductor
+            if (Schema::hasTable('historial_operativo')) {
+                $participaciones = DB::table('historial_operativo')
+                    ->select('fecha_historial', 'unidad_id')
+                    ->where(function ($q) use ($candidatos) {
+                        $q->whereIn('numero_tarjeton', $candidatos)
+                          ->orWhereIn('relevo_tarjeton', $candidatos);
+                    })
+                    ->distinct()
+                    ->get();
+
+                if ($participaciones->isNotEmpty()) {
+                    $fechas = $participaciones->pluck('fecha_historial')->unique()->values()->all();
+                    $unidades = $participaciones->pluck('unidad_id')->unique()->values()->all();
+                    $paresValidos = [];
+                    foreach ($participaciones as $p) {
+                        $paresValidos[$p->fecha_historial . '_' . $p->unidad_id] = true;
+                    }
+
+                    $registrosHist = DB::table('historial_operativo')
+                        ->leftJoin('unidades', 'historial_operativo.unidad_id', '=', 'unidades.id')
+                        ->select(
+                            'historial_operativo.fecha_historial',
+                            'historial_operativo.unidad_id',
+                            'historial_operativo.momento',
+                            'historial_operativo.numero_tarjeton',
+                            'historial_operativo.hora_real_salida_patio',
+                            'historial_operativo.relevo_tarjeton',
+                            'historial_operativo.relevo_hora',
+                            'historial_operativo.hora_desincorporacion',
+                            'historial_operativo.hora_encierro',
+                            'unidades.numero_eco as unidad_eco'
+                        )
+                        ->whereIn('historial_operativo.fecha_historial', $fechas)
+                        ->whereIn('historial_operativo.unidad_id', $unidades)
+                        ->orderBy('historial_operativo.id', 'asc')
+                        ->get();
+
+                    foreach ($registrosHist as $r) {
+                        $clave = $r->fecha_historial . '_' . $r->unidad_id;
+                        if (!isset($paresValidos[$clave])) {
+                            continue;
+                        }
+                        if (!isset($agrupadoDiaUnidad[$clave])) {
+                            $agrupadoDiaUnidad[$clave] = [
+                                'fecha' => substr((string) $r->fecha_historial, 0, 10),
+                                'unidad' => $r->unidad_eco ?: ('U-' . $r->unidad_id),
+                                'titular' => null,
+                                'hora_real_salida' => null,
+                                'relevo' => null,
+                                'relevo_hora' => null,
+                                'hora_cierre' => null,
+                            ];
+                        }
+
+                        if (!empty($r->numero_tarjeton)) {
+                            $agrupadoDiaUnidad[$clave]['titular'] = $r->numero_tarjeton;
+                        }
+                        if (!empty($r->hora_real_salida_patio)) {
+                            $agrupadoDiaUnidad[$clave]['hora_real_salida'] = $r->hora_real_salida_patio;
+                        }
+                        if (!empty($r->relevo_tarjeton)) {
+                            $agrupadoDiaUnidad[$clave]['relevo'] = $r->relevo_tarjeton;
+                        }
+                        if (!empty($r->relevo_hora)) {
+                            $agrupadoDiaUnidad[$clave]['relevo_hora'] = $r->relevo_hora;
+                        }
+                        if (!empty($r->hora_desincorporacion)) {
+                            $agrupadoDiaUnidad[$clave]['hora_cierre'] = $r->hora_desincorporacion;
+                        }
+                        if (!empty($r->hora_encierro)) {
+                            $agrupadoDiaUnidad[$clave]['hora_cierre'] = $r->hora_encierro;
+                        }
+                    }
+                }
+            }
+
+            // 2. Complementar con la operación viva del día actual en informacion_operativa (si aplica)
+            if (Schema::hasTable('informacion_operativa')) {
+                $hoyStr = $hoy->toDateString();
+                $registrosHoy = DB::table('informacion_operativa')
+                    ->leftJoin('unidades', 'informacion_operativa.unidad_id', '=', 'unidades.id')
+                    ->select(
+                        'informacion_operativa.unidad_id',
+                        'informacion_operativa.numero_tarjeton',
+                        'informacion_operativa.hora_real_salida_patio',
+                        'informacion_operativa.relevo_tarjeton',
+                        'informacion_operativa.relevo_hora',
+                        'informacion_operativa.hora_desincorporacion',
+                        'informacion_operativa.hora_encierro',
+                        'unidades.numero_eco as unidad_eco'
+                    )
+                    ->where(function ($q) use ($candidatos) {
+                        $q->whereIn('informacion_operativa.numero_tarjeton', $candidatos)
+                          ->orWhereIn('informacion_operativa.relevo_tarjeton', $candidatos);
+                    })
+                    ->get();
+
+                foreach ($registrosHoy as $r) {
+                    $clave = $hoyStr . '_' . $r->unidad_id;
+                    if (!isset($agrupadoDiaUnidad[$clave])) {
+                        $agrupadoDiaUnidad[$clave] = [
+                            'fecha' => $hoyStr,
+                            'unidad' => $r->unidad_eco ?: ('U-' . $r->unidad_id),
+                            'titular' => $r->numero_tarjeton ?: null,
+                            'hora_real_salida' => $r->hora_real_salida_patio ?: null,
+                            'relevo' => $r->relevo_tarjeton ?: null,
+                            'relevo_hora' => $r->relevo_hora ?: null,
+                            'hora_cierre' => $r->hora_encierro ?: ($r->hora_desincorporacion ?: null),
+                        ];
+                    } else {
+                        if (empty($agrupadoDiaUnidad[$clave]['hora_real_salida']) && !empty($r->hora_real_salida_patio)) {
+                            $agrupadoDiaUnidad[$clave]['hora_real_salida'] = $r->hora_real_salida_patio;
+                        }
+                        if (empty($agrupadoDiaUnidad[$clave]['relevo']) && !empty($r->relevo_tarjeton)) {
+                            $agrupadoDiaUnidad[$clave]['relevo'] = $r->relevo_tarjeton;
+                        }
+                        if (empty($agrupadoDiaUnidad[$clave]['relevo_hora']) && !empty($r->relevo_hora)) {
+                            $agrupadoDiaUnidad[$clave]['relevo_hora'] = $r->relevo_hora;
+                        }
+                        if (empty($agrupadoDiaUnidad[$clave]['hora_cierre'])) {
+                            $agrupadoDiaUnidad[$clave]['hora_cierre'] = $r->hora_encierro ?: ($r->hora_desincorporacion ?: null);
+                        }
+                    }
+                }
+            }
+
+            // 3. Evaluar cada participación y sumar únicamente jornadas cerradas válidas
+            $jornadas = [];
+            foreach ($agrupadoDiaUnidad as $item) {
+                $minSalida = $this->parsearHoraAMinutos($item['hora_real_salida']);
+                $minRelevo = $this->parsearHoraAMinutos($item['relevo_hora']);
+                $minCierre = $this->parsearHoraAMinutos($item['hora_cierre']);
+
+                $titularNorm = $this->normalizarTarjetonParaHoras($item['titular']);
+                $relevoNorm = $this->normalizarTarjetonParaHoras($item['relevo']);
+
+                // Caso A: El conductor operó como Titular (Salida real de patio -> Relevo o Encierro/Desincorporación)
+                if ($titularNorm === $tarjetonNorm && $minSalida !== null) {
+                    $tieneRelevo = ($relevoNorm !== '' && $minRelevo !== null && $minRelevo > $minSalida);
+                    $minFin = $tieneRelevo ? $minRelevo : ($minCierre !== null && $minCierre > $minSalida ? $minCierre : null);
+                    if ($minFin !== null) {
+                        $horas = round(($minFin - $minSalida) / 60, 2);
+                        if ($horas > 0 && $horas <= 20) {
+                            $jornadas[] = [
+                                'fecha' => $item['fecha'],
+                                'unidad' => $item['unidad'],
+                                'rol' => 'Titular',
+                                'hora_inicio' => substr((string) $item['hora_real_salida'], 0, 5),
+                                'hora_fin' => substr((string) ($tieneRelevo ? $item['relevo_hora'] : $item['hora_cierre']), 0, 5),
+                                'tipo_cierre' => $tieneRelevo ? 'Relevo T6' : 'Encierro / Desincorp.',
+                                'horas' => $horas,
+                            ];
+                        }
+                    }
+                }
+
+                // Caso B: El conductor entró como Relevo (Hora relevo -> Encierro/Desincorporación)
+                if ($relevoNorm === $tarjetonNorm && $minRelevo !== null && $minCierre !== null && $minCierre > $minRelevo) {
+                    $horas = round(($minCierre - $minRelevo) / 60, 2);
+                    if ($horas > 0 && $horas <= 20) {
+                        $jornadas[] = [
+                            'fecha' => $item['fecha'],
+                            'unidad' => $item['unidad'],
+                            'rol' => 'Relevo',
+                            'hora_inicio' => substr((string) $item['relevo_hora'], 0, 5),
+                            'hora_fin' => substr((string) $item['hora_cierre'], 0, 5),
+                            'tipo_cierre' => 'Encierro / Desincorp.',
+                            'horas' => $horas,
+                        ];
+                    }
+                }
+            }
+
+            // Ordenar jornadas de la más reciente a la más antigua
+            usort($jornadas, fn ($a, $b) => strcmp($b['fecha'], $a['fecha']));
+
+            $trabajadasDia = 0.0;
+            $trabajadasQuincena = 0.0;
+            $trabajadasMes = 0.0;
+            $semanalHoras = 0.0;
+            $totalHistorico = 0.0;
+            $diasDia = [];
+            $diasQuincena = [];
+            $diasMes = [];
+
+            foreach ($jornadas as $j) {
+                $totalHistorico += $j['horas'];
+                if ($j['fecha'] === $hoyFechaStr) {
+                    $trabajadasDia += $j['horas'];
+                    $diasDia[$j['fecha']] = true;
+                }
+                if ($j['fecha'] >= $inicioQuincena && $j['fecha'] <= $finQuincena) {
+                    $trabajadasQuincena += $j['horas'];
+                    $diasQuincena[$j['fecha']] = true;
+                }
+                if ($j['fecha'] >= $inicioMes) {
+                    $trabajadasMes += $j['horas'];
+                    $diasMes[$j['fecha']] = true;
+                }
+                if ($j['fecha'] >= $inicioSemana && $j['fecha'] <= $finSemana) {
+                    $semanalHoras += $j['horas'];
+                }
+            }
+
+            $diasOperadosDia = count($diasDia);
+            $diasOperadosQuincena = count($diasQuincena);
+            $diasOperadosMes = count($diasMes);
+            $ultimaJornada = $jornadas[0] ?? null;
+            $trabajadasDiaRed = round($trabajadasDia, 1);
+            $trabajadasQuincenaRed = round($trabajadasQuincena, 1);
+            $trabajadasMesRed = round($trabajadasMes, 1);
+
+            return [
+                'trabajadas_dia' => $trabajadasDiaRed,
+                'trabajadas_quincena' => $trabajadasQuincenaRed,
+                'trabajadas_mes' => $trabajadasMesRed,
+                'programadas_mes' => $metaMensualProgramada,
+                'porcentaje_mes' => $metaMensualProgramada > 0 ? (int) round(($trabajadasMesRed / $metaMensualProgramada) * 100) : 0,
+                'ultima_jornada_horas' => $ultimaJornada ? round($ultimaJornada['horas'], 1) : 0,
+                'ultima_jornada_fecha' => $ultimaJornada ? $ultimaJornada['fecha'] : null,
+                'semanal_horas' => round($semanalHoras, 1),
+                'promedio_dia_en_dia' => $diasOperadosDia > 0 ? round($trabajadasDia / $diasOperadosDia, 1) : 0,
+                'promedio_dia_quincena' => $diasOperadosQuincena > 0 ? round($trabajadasQuincena / $diasOperadosQuincena, 1) : 0,
+                'promedio_dia_horas' => $diasOperadosMes > 0 ? round($trabajadasMes / $diasOperadosMes, 1) : 0,
+                'dias_operados_dia' => $diasOperadosDia,
+                'dias_operados_quincena' => $diasOperadosQuincena,
+                'dias_operados_mes' => $diasOperadosMes,
+                'total_historico_horas' => round($totalHistorico, 1),
+                'jornadas_cerradas_total' => count($jornadas),
+                'jornadas_recientes' => array_slice($jornadas, 0, 35),
+            ];
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Error calculando horas trabajadas del conductor: ' . $e->getMessage());
+            return $resumenVacio;
+        }
     }
 
     /**
@@ -439,12 +924,18 @@ class ConductorController extends Controller
                     'nombres' => mb_strtoupper((string)$conductor->nombres, 'UTF-8'),
                     'apellidos' => mb_strtoupper((string)$conductor->apellidos, 'UTF-8'),
                     'tipo_tarjeton' => $conductor->tipo_tarjeton,
+                    'expedicion_tarjeton' => $conductor->expedicion_tarjeton,
+                    'vencimiento_tarjeton' => $conductor->vencimiento_tarjeton,
                     'sexo' => $conductor->sexo,
                     'telefono' => $conductor->telefono,
+                    'numero_licencia' => $conductor->numero_licencia ? mb_strtoupper((string)$conductor->numero_licencia, 'UTF-8') : null,
                     'vigencia_licencia' => $conductor->vigencia_licencia,
                     'fecha_nacimiento' => $conductor->fecha_nacimiento,
                     'fecha_ingreso' => $conductor->fecha_ingreso,
                     'fecha_reingreso' => $conductor->fecha_reingreso,
+                    'fecha_contrato' => $conductor->fecha_contrato,
+                    'numero_empleado' => $conductor->numero_empleado ? mb_strtoupper((string)$conductor->numero_empleado, 'UTF-8') : null,
+                    'validacion_rh_daf' => (bool) ($conductor->validacion_rh_daf ?? false),
                     'referencia_1' => $conductor->referencia_1 ? mb_strtoupper((string)$conductor->referencia_1, 'UTF-8') : null,
                     'referencia_2' => $conductor->referencia_2 ? mb_strtoupper((string)$conductor->referencia_2, 'UTF-8') : null,
                 ],
@@ -476,6 +967,14 @@ class ConductorController extends Controller
             'apellidos' => 'required|string|max:100',
             'tarjeton' => 'nullable|string|max:50',
             'tipo_tarjeton' => 'required|string|max:50',
+            'expedicion_tarjeton' => 'nullable|date',
+            'vencimiento_tarjeton' => 'nullable|date',
+            'vigencia_licencia' => 'nullable|date',
+            'vencimiento_licencia' => 'nullable|date',
+            'numero_licencia' => 'nullable|string|max:50',
+            'fecha_contrato' => 'nullable|date',
+            'numero_empleado' => 'nullable|string|max:50',
+            'validacion_rh_daf' => 'nullable|boolean',
             'telefono' => 'nullable|string|digits:10',
             'sexo' => 'required|string|in:Masculino,Femenino'
         ]);
@@ -485,6 +984,13 @@ class ConductorController extends Controller
         $tarjetonInput = preg_replace('/\D/', '', trim((string)$request->tarjeton));
         $ref1 = $request->referencia_1 ? mb_strtoupper(trim($request->referencia_1), 'UTF-8') : null;
         $ref2 = $request->referencia_2 ? mb_strtoupper(trim($request->referencia_2), 'UTF-8') : null;
+        $numeroLicencia = $request->filled('numero_licencia') ? mb_strtoupper(trim($request->numero_licencia), 'UTF-8') : null;
+        $vigenciaLicencia = $request->vigencia_licencia ?? $request->vencimiento_licencia ?? null;
+        $expedicionTarjeton = $request->expedicion_tarjeton ?: null;
+        $vencimientoTarjeton = $request->vencimiento_tarjeton ?: null;
+        $fechaContrato = $request->fecha_contrato ?: null;
+        $numeroEmpleado = $request->filled('numero_empleado') ? mb_strtoupper(trim((string) $request->numero_empleado), 'UTF-8') : null;
+        $validacionRhDaf = $request->has('validacion_rh_daf') ? $request->boolean('validacion_rh_daf') : false;
 
         if (!empty($tarjetonInput)) {
             // Normalizar a mínimo 4 dígitos si es puramente numérico
@@ -511,14 +1017,20 @@ class ConductorController extends Controller
                 $conductor->apellidos = $apellidos;
                 $conductor->tarjeton = $tarjetonFinal;
                 $conductor->tipo_tarjeton = trim($request->tipo_tarjeton);
+                $conductor->expedicion_tarjeton = $expedicionTarjeton ?? $conductor->expedicion_tarjeton;
+                $conductor->vencimiento_tarjeton = $vencimientoTarjeton ?? $conductor->vencimiento_tarjeton;
                 $conductor->estado_servicio = 'disponible';
                 $conductor->estatus = 'activo';
-                $conductor->vigencia_licencia = $request->vigencia_licencia ?? $conductor->vigencia_licencia;
+                $conductor->numero_licencia = $numeroLicencia ?? $conductor->numero_licencia;
+                $conductor->vigencia_licencia = $vigenciaLicencia ?? $conductor->vigencia_licencia;
                 $conductor->sexo = $request->sexo ?? $conductor->sexo;
                 $conductor->fecha_nacimiento = $request->fecha_nacimiento ?? $conductor->fecha_nacimiento;
                 $conductor->telefono = $request->telefono ?? $conductor->telefono;
                 $conductor->referencia_1 = $ref1 ?? $conductor->referencia_1;
                 $conductor->referencia_2 = $ref2 ?? $conductor->referencia_2;
+                $conductor->fecha_contrato = $fechaContrato ?? $conductor->fecha_contrato;
+                $conductor->numero_empleado = $numeroEmpleado ?? $conductor->numero_empleado;
+                $conductor->validacion_rh_daf = $request->has('validacion_rh_daf') ? $validacionRhDaf : (bool) ($conductor->validacion_rh_daf ?? false);
                 
                 // Conservar la fecha de ingreso original y registrar la nueva fecha como fecha de reingreso
                 if (empty($conductor->fecha_ingreso)) {
@@ -543,6 +1055,7 @@ class ConductorController extends Controller
                 $conductor->descansos_detalle = [];
                 $conductor->vacaciones_detalle = [];
                 $conductor->incapacidades_detalle = [];
+                $conductor->capacitaciones_detalle = [];
                 $conductor->condicionamientos_medicos = null;
                 $conductor->condicionamientos_juridicos = null;
                 $conductor->observaciones = null;
@@ -598,17 +1111,24 @@ class ConductorController extends Controller
             'apellidos' => $apellidos,
             'tarjeton' => $tarjetonGenerado,
             'tipo_tarjeton' => trim($request->tipo_tarjeton),
+            'expedicion_tarjeton' => $expedicionTarjeton,
+            'vencimiento_tarjeton' => $vencimientoTarjeton,
             'estado_servicio' => 'disponible',
             'estatus' => 'activo',
-            'vigencia_licencia' => $request->vigencia_licencia ?? null,
+            'numero_licencia' => $numeroLicencia,
+            'vigencia_licencia' => $vigenciaLicencia,
             'sexo' => $request->sexo ?? null,
             'fecha_nacimiento' => $request->fecha_nacimiento ?? null,
             'telefono' => $request->telefono ?? null,
             'referencia_1' => $ref1,
             'referencia_2' => $ref2,
             'fecha_ingreso' => $request->fecha_ingreso ?? null,
+            'fecha_contrato' => $fechaContrato,
+            'numero_empleado' => $numeroEmpleado,
+            'validacion_rh_daf' => $validacionRhDaf,
             'amonestaciones_detalle' => [],
             'reconocimientos_detalle' => [],
+            'capacitaciones_detalle' => [],
             'condicionamientos_medicos' => null,
         ]);
 
@@ -638,6 +1158,8 @@ class ConductorController extends Controller
             'nombres' => 'sometimes|required|string|max:100',
             'apellidos' => 'sometimes|required|string|max:100',
             'tipo_tarjeton' => 'sometimes|required|string|max:50',
+            'expedicion_tarjeton' => 'sometimes|nullable|date',
+            'vencimiento_tarjeton' => 'sometimes|nullable|date',
             'estado_servicio' => 'sometimes|required|string|in:disponible,en_servicio,falta,maniobrista,permuta,incapacidad,descanso',
             'ultima_capacitacion' => 'sometimes|nullable|date',
             'proxima_capacitacion' => 'sometimes|nullable|date',
@@ -652,7 +1174,9 @@ class ConductorController extends Controller
             'permisos' => 'sometimes|integer|min:0',
             'evaluacion' => 'sometimes|nullable|string|max:100',
             'observaciones' => 'sometimes|nullable|string|max:500',
+            'numero_licencia' => 'sometimes|nullable|string|max:50',
             'vigencia_licencia' => 'sometimes|nullable|date',
+            'vencimiento_licencia' => 'sometimes|nullable|date',
             'sexo' => 'sometimes|required|string|in:Masculino,Femenino',
             'fecha_nacimiento' => 'sometimes|nullable|date',
             'telefono' => 'sometimes|nullable|string|digits:10',
@@ -660,12 +1184,16 @@ class ConductorController extends Controller
             'referencia_2' => 'sometimes|nullable|string|max:200',
             'fecha_ingreso' => 'sometimes|nullable|date',
             'fecha_reingreso' => 'sometimes|nullable|date',
+            'fecha_contrato' => 'sometimes|nullable|date',
+            'numero_empleado' => 'sometimes|nullable|string|max:50',
+            'validacion_rh_daf' => 'sometimes|nullable|boolean',
             'amonestaciones_detalle' => 'sometimes|array',
             'reconocimientos_detalle' => 'sometimes|array',
             'permisos_detalle' => 'sometimes|array',
             'permutas_detalle' => 'sometimes|array',
             'accidentes_siniestros_detalle' => 'sometimes|array',
-            'retardos_detalle' => 'sometimes|array'
+            'retardos_detalle' => 'sometimes|array',
+            'capacitaciones_detalle' => 'sometimes|nullable|array'
         ]);
 
         if ($request->has('nombres')) {
@@ -746,6 +1274,9 @@ class ConductorController extends Controller
             'permisos',
             'evaluacion',
             'observaciones',
+            'expedicion_tarjeton',
+            'vencimiento_tarjeton',
+            'numero_licencia',
             'vigencia_licencia',
             'sexo',
             'fecha_nacimiento',
@@ -754,23 +1285,53 @@ class ConductorController extends Controller
             'referencia_2',
             'fecha_ingreso',
             'fecha_reingreso',
+            'fecha_contrato',
+            'numero_empleado',
+            'validacion_rh_daf',
             'condicionamientos_medicos',
             'amonestaciones_detalle',
             'reconocimientos_detalle',
             'permisos_detalle',
             'permutas_detalle',
             'accidentes_siniestros_detalle',
-            'retardos_detalle'
+            'retardos_detalle',
+            'capacitaciones_detalle'
         ];
 
         foreach ($kardexFields as $field) {
             if ($request->has($field)) {
                 $val = $request->$field;
-                if (in_array($field, ['referencia_1', 'referencia_2']) && is_string($val)) {
-                    $val = mb_strtoupper(trim($val), 'UTF-8');
+                if (in_array($field, ['referencia_1', 'referencia_2', 'numero_licencia', 'numero_empleado']) && is_string($val)) {
+                    $val = trim($val);
+                    $val = $val !== '' ? mb_strtoupper($val, 'UTF-8') : null;
+                } elseif (in_array($field, ['expedicion_tarjeton', 'vencimiento_tarjeton', 'vigencia_licencia', 'fecha_nacimiento', 'fecha_ingreso', 'fecha_reingreso', 'fecha_contrato']) && $val === '') {
+                    $val = null;
+                } elseif ($field === 'validacion_rh_daf') {
+                    $val = filter_var($val, FILTER_VALIDATE_BOOLEAN);
                 }
                 $conductor->$field = $val;
             }
+        }
+        if ($request->has('capacitaciones_detalle')) {
+            $caps = is_array($request->capacitaciones_detalle) ? $request->capacitaciones_detalle : [];
+            $fechasValidas = [];
+            foreach ($caps as $cap) {
+                if (is_array($cap) && !empty($cap['fecha'])) {
+                    $fStr = substr((string) $cap['fecha'], 0, 10);
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $fStr)) {
+                        $fechasValidas[] = $fStr;
+                    }
+                }
+            }
+            if (!empty($fechasValidas)) {
+                rsort($fechasValidas);
+                $conductor->ultima_capacitacion = $fechasValidas[0];
+            } elseif (!$request->has('ultima_capacitacion')) {
+                $conductor->ultima_capacitacion = null;
+            }
+        }
+        if (!$request->has('vigencia_licencia') && $request->has('vencimiento_licencia')) {
+            $conductor->vigencia_licencia = $request->vencimiento_licencia ?: null;
         }
 
         $conductor->save();
@@ -2847,6 +3408,9 @@ class ConductorController extends Controller
                     'telefono' => $conductor->telefono,
                     'fecha_ingreso' => $conductor->fecha_ingreso,
                     'fecha_reingreso' => $conductor->fecha_reingreso,
+                    'fecha_contrato' => $conductor->fecha_contrato,
+                    'numero_empleado' => $conductor->numero_empleado,
+                    'validacion_rh_daf' => (bool) ($conductor->validacion_rh_daf ?? false),
                     'inhabilitacion_info' => $conductor->evaluarInhabilitacionFaltas(),
                 ],
                 'rango' => [

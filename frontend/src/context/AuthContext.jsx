@@ -32,6 +32,7 @@ export const MODULO_RUTAS = {
   centro_control  : '/centro-control',
   historial       : '/historial',
   titan           : '/titan/dashboard',
+  siniestros      : '/siniestros',
   infraccion      : '/infraccion/dashboard',
   mesa_control    : '/mesa-control',
   operadores      : '/operadores',

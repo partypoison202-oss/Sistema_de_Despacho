@@ -411,23 +411,49 @@ class PlataformaController extends Controller
                         ->delete();
 
                     // Registrar en historial_operativo que la unidad original fue reemplazada/desincorporada
-                    $horaEncierroSaliente = date('H:i:s');
-                    DB::table('historial_operativo')->insert([
+                    $horaEncierroSaliente = Carbon::now('America/Mexico_City')->format('H:i:s');
+                    $histColsPlat = array_flip(Schema::getColumnListing('historial_operativo'));
+                    $insertEncierroPlat = [
                         'unidad_id'       => $unidadId,
                         'ruta'            => $registroOperativo->ruta ?? null,
                         'numero_tarjeton' => $registroOperativo->numero_tarjeton ?? null,
                         'nombre_conductor'=> $registroOperativo->nombre_conductor ?? null,
+                        'relevo_tarjeton' => $registroOperativo->relevo_tarjeton ?? null,
+                        'relevo_conductor'=> $registroOperativo->relevo_conductor ?? null,
+                        'relevo_hora'     => $registroOperativo->relevo_hora ?? null,
                         'corridas'        => $registroOperativo->corridas ?? null,
                         'tipo'            => $registroOperativo->tipo ?? $tipoParaReemplazo,
                         'estatus'         => strtolower($estatusNuevo),
                         'motivo_estatus'  => "DESINCORPORADA / REEMPLAZADA POR ECO " . $ecoReemplazo . ($request->motivo ? " - " . strtoupper($request->motivo) : ""),
                         'momento'         => 'ENCIERRO',
                         'hora_encierro'   => $horaEncierroSaliente,
-                        'fecha_historial' => date('Y-m-d'),
+                        'fecha_historial' => $fechaHoyMexReemplazo,
                         'fecha_registro'  => Carbon::now(),
                         'created_at'      => Carbon::now(),
                         'updated_at'      => Carbon::now(),
-                    ]);
+                    ];
+                    DB::table('historial_operativo')->insert(array_intersect_key($insertEncierroPlat, $histColsPlat));
+
+                    // Replicar también en historial_operativo (INICIO) de la unidad de reemplazo si heredó relevo
+                    if (!empty($registroOperativo->relevo_tarjeton) && isset($histColsPlat['relevo_tarjeton'])) {
+                        try {
+                            DB::transaction(function () use ($unidadReemplazo, $fechaHoyMexReemplazo, $registroOperativo, $histColsPlat) {
+                                $updHistReemp = array_intersect_key([
+                                    'relevo_tarjeton' => $registroOperativo->relevo_tarjeton,
+                                    'relevo_conductor' => $registroOperativo->relevo_conductor ?? null,
+                                    'relevo_hora' => $registroOperativo->relevo_hora ?? null,
+                                    'updated_at' => Carbon::now(),
+                                ], $histColsPlat);
+                                DB::table('historial_operativo')
+                                    ->where('unidad_id', $unidadReemplazo->id)
+                                    ->where('fecha_historial', $fechaHoyMexReemplazo)
+                                    ->where('momento', 'INICIO')
+                                    ->update($updHistReemp);
+                            });
+                        } catch (\Throwable $th) {
+                            Log::warning('Error replicando relevo en historial de unidad de reemplazo (Plataforma): ' . $th->getMessage());
+                        }
+                    }
 
                     DB::table('plataforma_movimientos')->insert([
                         'unidad_id'          => $unidadReemplazo->id,
@@ -768,6 +794,23 @@ class PlataformaController extends Controller
                     }
                     $datosUpdate['nombre_conductor'] = $nombreCompleto;
                     DB::table('conductores')->where('id', $conductorNuevo->id)->update(['estado_servicio' => 'en_servicio']);
+                    try {
+                        DB::transaction(function () use ($conductorNuevo, $unidad, $registroOperativo) {
+                            DespachoController::asignarAsistenciaConductorIndividual(
+                                Conductor::find($conductorNuevo->id),
+                                Carbon::now('America/Mexico_City')->toDateString(),
+                                [
+                                    'numero_eco' => $unidad->numero_eco ?? null,
+                                    'ruta' => $registroOperativo->ruta ?? null,
+                                    'hora_salida' => Carbon::now('America/Mexico_City')->format('H:i:s'),
+                                    'es_relevo' => true,
+                                    'motivo' => "Sustitución de conductor en Unidad " . ($unidad->numero_eco ?? '') . " (Ruta " . ($registroOperativo->ruta ?? '') . ")"
+                                ]
+                            );
+                        });
+                    } catch (\Throwable $th) {
+                        Log::warning('Error registrando asistencia de conductor de reemplazo en Plataforma: ' . $th->getMessage());
+                    }
 
                     // Si el conductor retirado era el relevo programado, limpiar los campos de relevo
                     if ($tarjetonOriginal && !empty($registroOperativo->relevo_tarjeton)) {

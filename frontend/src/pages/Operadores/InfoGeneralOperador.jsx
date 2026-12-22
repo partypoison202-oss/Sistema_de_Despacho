@@ -1,6 +1,112 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import Swal from 'sweetalert2';
 import API_BASE from '../../config/api';
+
+const ETIQUETAS_TIPO_SINIESTRO = {
+  ACCIDENTE: 'Accidente Vial',
+  CHOQUE: 'Choque',
+  ATROPELLADO: 'Atropellado',
+  CODIGO_ROJO: 'Código Rojo',
+  CODIGO_AMBAR: 'Código Ámbar',
+  CODIGO_NARANJA: 'Código Naranja',
+  PERCANCE: 'Percance Operativo',
+  OTRO: 'Otro Siniestro',
+};
+
+const ETIQUETAS_ESTATUS_SEG = {
+  ABIERTO: 'Abierto',
+  EN_SEGUIMIENTO: 'En seguimiento',
+  EN_PROCESO_LEGAL: 'En proceso legal',
+  CERRADO: 'Cerrado',
+};
+
+const BADGE_ESTATUS_SEG = {
+  ABIERTO: 'bg-rose-100 text-rose-800 border-rose-200',
+  EN_SEGUIMIENTO: 'bg-amber-100 text-amber-800 border-amber-200',
+  EN_PROCESO_LEGAL: 'bg-purple-100 text-purple-800 border-purple-200',
+  CERRADO: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+};
+
+const ETIQUETAS_RESPONSABILIDAD = {
+  PENDIENTE: 'Pendiente de dictamen',
+  CONDUCTOR: 'Responsable (Conductor)',
+  TERCERO: 'Particular (Tercero)',
+  CADA_QUIEN: 'Cada quien su daño',
+  COMPARTIDA: 'Compartida',
+  NO_APLICA: 'No aplica',
+};
+
+const obtenerSiniestrosConsolidados = (conductor) => {
+  if (!conductor) return [];
+  const vinculados = Array.isArray(conductor.siniestros_vinculados) ? conductor.siniestros_vinculados : [];
+  const vistos = new Set();
+  const resultado = [];
+
+  vinculados.forEach((s) => {
+    if (!s) return;
+    vistos.add(Number(s.id));
+    resultado.push({
+      key: `sin-${s.id}`,
+      siniestro_id: Number(s.id),
+      folio: s.folio || `SIN-${s.id}`,
+      tipo_evento: s.tipo_evento || 'ACCIDENTE',
+      tipo_label: ETIQUETAS_TIPO_SINIESTRO[s.tipo_evento] || s.tipo_evento || 'Siniestro',
+      fecha: s.fecha || null,
+      hora: s.hora || null,
+      unidad: s.unidad || 'S/N',
+      ruta: s.ruta || 'Sin ruta',
+      ubicacion: s.ubicacion || 'Sin ubicación',
+      motivo: s.descripcion_hechos || 'Sin descripción',
+      lesionados: Number(s.lesionados_cantidad || 0),
+      fallecidos: Number(s.fallecidos_cantidad || 0),
+      responsabilidad: s.responsabilidad || 'PENDIENTE',
+      estatus_seguimiento: s.estatus_seguimiento || 'ABIERTO',
+      estado: ETIQUETAS_ESTATUS_SEG[s.estatus_seguimiento] || s.estatus_seguimiento || 'Abierto',
+      aseguradora: s.aseguradora || null,
+      danos_unidad: s.danos_unidad || null,
+      costo_estimado: s.costo_estimado ?? null,
+      fotos: Array.isArray(s.fotos) ? s.fotos : [],
+      seguimientos: Array.isArray(s.seguimientos) ? s.seguimientos : [],
+      origen: 'Módulo de Siniestros',
+      vinculado_formal: true,
+    });
+  });
+
+  const legacy = parseDetalle(conductor.accidentes_siniestros_detalle);
+  legacy.forEach((item, idx) => {
+    if (!item || typeof item !== 'object') return;
+    if (item.siniestro_id && vistos.has(Number(item.siniestro_id))) return;
+    resultado.push({
+      key: `leg-${item.id || idx}`,
+      siniestro_id: item.siniestro_id ? Number(item.siniestro_id) : null,
+      folio: item.folio || 'KARDEX',
+      tipo_evento: item.tipo_evento || 'ACCIDENTE',
+      tipo_label: item.tipo_label || ETIQUETAS_TIPO_SINIESTRO[item.tipo_evento] || 'Accidente / Siniestro',
+      fecha: item.fecha || null,
+      hora: item.hora || null,
+      unidad: item.unidad || 'S/N',
+      ruta: item.ruta || 'Sin ruta',
+      ubicacion: item.ubicacion || 'Registrado en Kardex',
+      motivo: item.motivo || item.descripcion || 'Antecedente registrado en expediente',
+      lesionados: Number(item.lesionados || 0),
+      fallecidos: Number(item.fallecidos || 0),
+      responsabilidad: item.responsabilidad || null,
+      estatus_seguimiento: item.estatus_seguimiento || 'CERRADO',
+      estado: item.estado || ETIQUETAS_ESTATUS_SEG[item.estatus_seguimiento] || 'Registrado',
+      aseguradora: null,
+      danos_unidad: null,
+      costo_estimado: null,
+      fotos: [],
+      seguimientos: [],
+      origen: item.origen || 'Kardex del Operador',
+      vinculado_formal: false,
+    });
+  });
+
+  resultado.sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
+  return resultado;
+};
 
 // Función para calcular edad
 const calcularEdad = (fechaNacimiento) => {
@@ -221,6 +327,7 @@ const PrintableTemplate = ({ conductor, sitmahOrangeUrl }) => {
   const permutas = parseDetalle(conductor.permutas_detalle);
   const vacaciones = parseDetalle(conductor.vacaciones_detalle);
   const incapacidades = parseDetalle(conductor.incapacidades_detalle);
+  const siniestros = obtenerSiniestrosConsolidados(conductor);
   const fotoUrl = getFotoUrl(conductor.foto);
 
   return (
@@ -273,34 +380,62 @@ const PrintableTemplate = ({ conductor, sitmahOrangeUrl }) => {
                 <h2 className="text-base font-bold text-gray-900 truncate tracking-tight uppercase leading-snug">
                   {conductor.nombre}
                 </h2>
-                <div className="flex items-center gap-2 mt-0.5 text-xs text-gray-600">
+                <div className="flex items-center gap-2 mt-0.5 text-xs text-gray-600 flex-wrap">
                   <span><strong className="text-gray-700">Tarjetón:</strong> {conductor.tarjeton ? conductor.tarjeton.split('_BAJA_')[0] : '---'}</span>
+                  <span className="text-gray-300">|</span>
+                  <span><strong className="text-gray-700">No. Empleado:</strong> {conductor.numero_empleado || 'No registrado'}</span>
+                  <span className="text-gray-300">|</span>
+                  <span className="text-[10.5px]"><strong className="text-gray-700">Exp.:</strong> {conductor.expedicion_tarjeton ? formatearFechaDetalle(conductor.expedicion_tarjeton) : 'No registrada'}</span>
+                  <span className="text-gray-300">|</span>
+                  <span className="text-[10.5px]"><strong className="text-gray-700">Venc.:</strong> {conductor.vencimiento_tarjeton ? formatearFechaDetalle(conductor.vencimiento_tarjeton) : 'No registrada'}</span>
                 </div>
               </div>
             </div>
 
-            {/* Lado Derecho: Estatus + Vigencia Licencia */}
+            {/* Lado Derecho: Estatus + Validación RH/DAF + Vigencia Licencia */}
             <div className="flex flex-col items-end justify-center gap-1 shrink-0">
-              <span 
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                  conductor.estatus === 'activo' 
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                    : (conductor.estatus === '---' 
-                        ? 'bg-gray-100 text-gray-500 border border-gray-200' 
-                        : 'bg-rose-50 text-rose-800 border border-rose-200')
-                }`}
-                style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full mr-1.5 ${
-                  conductor.estatus === 'activo' ? 'bg-emerald-500' : (conductor.estatus === '---' ? 'bg-gray-400' : 'bg-rose-500')
-                }`}></span>
-                {conductor.estatus === 'activo' ? 'ACTIVO' : (conductor.estatus === '---' ? 'SIN DATOS' : 'BAJA')}
-              </span>
-              <div className="text-[10.5px] text-gray-500 text-right">
-                <span className="font-semibold text-gray-600">Vigencia Licencia: </span>
-                <span className="font-medium text-gray-800">
-                  {conductor.vigencia_licencia ? new Date(conductor.vigencia_licencia).toLocaleDateString('es-MX') : 'No registrada'}
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <span 
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                    conductor.estatus === 'activo' 
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
+                      : (conductor.estatus === '---' 
+                          ? 'bg-gray-100 text-gray-500 border border-gray-200' 
+                          : 'bg-rose-50 text-rose-800 border border-rose-200')
+                  }`}
+                  style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full mr-1.5 ${
+                    conductor.estatus === 'activo' ? 'bg-emerald-500' : (conductor.estatus === '---' ? 'bg-gray-400' : 'bg-rose-500')
+                  }`}></span>
+                  {conductor.estatus === 'activo' ? 'ACTIVO' : (conductor.estatus === '---' ? 'SIN DATOS' : 'BAJA')}
                 </span>
+                {conductor.estatus !== '---' && (
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wide border ${
+                      conductor.validacion_rh_daf
+                        ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                        : 'bg-gray-100 text-gray-600 border-gray-300'
+                    }`}
+                    style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+                  >
+                    {conductor.validacion_rh_daf ? '✓ RH/DAF Validado' : 'RH/DAF Pendiente'}
+                  </span>
+                )}
+              </div>
+              <div className="text-[10.5px] text-gray-500 text-right leading-tight">
+                <div>
+                  <span className="font-semibold text-gray-600">No. Licencia: </span>
+                  <span className="font-medium text-gray-800 uppercase">
+                    {conductor.numero_licencia || 'No registrada'}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-semibold text-gray-600">Vencimiento Licencia: </span>
+                  <span className="font-medium text-gray-800">
+                    {conductor.vigencia_licencia ? formatearFechaDetalle(conductor.vigencia_licencia) : 'No registrada'}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -356,7 +491,7 @@ const PrintableTemplate = ({ conductor, sitmahOrangeUrl }) => {
             </h3>
             <div className="space-y-2.5 my-auto">
               <div 
-                className="bg-gray-50 p-2.5 rounded-lg border border-gray-100 flex items-center justify-between"
+                className="bg-gray-50 p-2 rounded-lg border border-gray-100 flex items-center justify-between"
                 style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
               >
                 <div>
@@ -366,6 +501,19 @@ const PrintableTemplate = ({ conductor, sitmahOrangeUrl }) => {
                   </span>
                 </div>
                 <svg className="w-5 h-5 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              </div>
+
+              <div 
+                className="bg-gray-50 p-2 rounded-lg border border-gray-100 flex items-center justify-between"
+                style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+              >
+                <div>
+                  <span className="text-gray-500 text-[9.5px] uppercase tracking-wider font-bold block">Fecha de Contrato</span>
+                  <span className="text-gray-900 font-bold text-sm mt-0.5 block">
+                    {conductor.fecha_contrato ? formatearFechaDetalle(conductor.fecha_contrato) : 'No registrada'}
+                  </span>
+                </div>
+                <svg className="w-5 h-5 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
               </div>
 
               {conductor.fecha_reingreso && (
@@ -419,7 +567,7 @@ const PrintableTemplate = ({ conductor, sitmahOrangeUrl }) => {
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
                 </span>
                 <span className="text-xl font-black text-rose-900">
-                  {conductor.accidentes_siniestros ?? 0}
+                  {Math.max(Number(conductor.accidentes_siniestros ?? 0), siniestros.length)}
                 </span>
               </div>
               <div className="text-[9.5px] text-rose-800 uppercase font-bold tracking-wider text-left w-full mt-0.5">
@@ -754,17 +902,76 @@ const PrintableTemplate = ({ conductor, sitmahOrangeUrl }) => {
             ))}
           </CategoriaIncidenciasCard>
         </div>
+
+        {/* Antecedentes de Siniestros y Seguimiento (Ancho Completo en Hoja 2) */}
+        <div className="mt-3.5">
+          <CategoriaIncidenciasCard
+            titulo="Antecedentes de Siniestros y Seguimiento"
+            count={siniestros.length}
+            itemsCount={siniestros.length}
+            colorDot="bg-rose-600"
+            headerBg="bg-rose-50/80"
+            emptyText="Sin antecedentes de accidentes o siniestros registrados"
+          >
+            {siniestros.map((s) => (
+              <div
+                key={s.key}
+                className="bg-gray-50/80 border border-gray-200 rounded-lg p-2.5 text-xs"
+                style={{ breakInside: 'avoid', pageBreakInside: 'avoid', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+              >
+                <div className="flex items-center justify-between gap-2 mb-1 pb-1 border-b border-gray-200/70">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="px-2 py-0.5 text-[10px] font-bold rounded uppercase bg-rose-100 text-rose-900 border border-rose-200">
+                      {s.tipo_label}
+                    </span>
+                    <span className="px-1.5 py-0.5 text-[9.5px] font-mono font-bold bg-white text-gray-700 rounded border border-gray-200">
+                      {s.folio}
+                    </span>
+                    <span className="px-1.5 py-0.5 text-[9.5px] font-semibold bg-gray-100 text-gray-700 rounded border border-gray-200">
+                      Unidad {s.unidad} · {s.ruta}
+                    </span>
+                    <span className="px-1.5 py-0.5 text-[9.5px] font-bold uppercase rounded border bg-white text-gray-800 border-gray-300">
+                      {s.estado}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono font-bold text-gray-900 shrink-0">
+                    {formatearFechaDetalle(s.fecha)} {s.hora ? `· ${s.hora}` : ''}
+                  </span>
+                </div>
+                <p className="text-[11px] text-gray-800 m-0 leading-snug">
+                  <strong>Ubicación:</strong> {s.ubicacion} — <strong>Hechos:</strong> {s.motivo}
+                </p>
+                {s.seguimientos?.length > 0 && (
+                  <div className="mt-1.5 pt-1 border-t border-gray-200/60 space-y-0.5">
+                    <span className="text-[9.5px] font-bold uppercase text-gray-500">Último seguimiento:</span>
+                    <p className="text-[10.5px] text-gray-700 m-0">
+                      <strong>{formatearFechaDetalle(s.seguimientos[0].fecha)} ({s.seguimientos[0].accion}):</strong> {s.seguimientos[0].nota}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ))}
+          </CategoriaIncidenciasCard>
+        </div>
       </div>
     </div>
   );
 };
 
-export default function InfoGeneralOperador({ conductores }) {
+export default function InfoGeneralOperador({ conductores, initialConductorId = null }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedConductor, setSelectedConductor] = useState(null);
   const [sitmahOrangeUrl, setSitmahOrangeUrl] = useState('/images/sitmah_logo.webp');
   const [printMount, setPrintMount] = useState(null);
   const [metricModal, setMetricModal] = useState(null);
+  const [siniestroExpandidoId, setSiniestroExpandidoId] = useState(null);
+  const [segForm, setSegForm] = useState({
+    fecha: new Date().toISOString().slice(0, 10),
+    accion: '',
+    estatus_nuevo: '',
+    nota: '',
+  });
+  const [guardandoSeg, setGuardandoSeg] = useState(false);
 
   useEffect(() => {
     if (!metricModal) return;
@@ -809,34 +1016,103 @@ export default function InfoGeneralOperador({ conductores }) {
     const lower = searchTerm.toLowerCase();
     return conductores.filter(c => 
       String(c.nombre || '').toLowerCase().includes(lower) ||
-      String(c.tarjeton || '').toLowerCase().includes(lower)
+      String(c.tarjeton || '').toLowerCase().includes(lower) ||
+      String(c.numero_empleado || '').toLowerCase().includes(lower)
     );
   }, [conductores, searchTerm]);
 
-  // Selección
-  const handleSelect = (conductor) => {
+  // Selección y recarga del expediente completo
+  const recargarConductor = useCallback((conductorId) => {
+    if (!conductorId || conductorId === '---') return;
+    const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+    fetch(`${API_BASE}/api/conductores/${conductorId}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    })
+      .then(res => res.ok ? res.json() : null)
+      .then(full => {
+        if (full) {
+          setSelectedConductor(prev => (prev?.id === conductorId || String(prev?.id) === String(conductorId) ? { ...prev, ...full } : full));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSelect = useCallback((conductor) => {
     setSelectedConductor(conductor);
     setSearchTerm('');
+    setSiniestroExpandidoId(null);
     if (conductor?.id && conductor.id !== '---') {
+      recargarConductor(conductor.id);
+    }
+  }, [recargarConductor]);
+
+  // Selección automática cuando se navega desde el módulo Siniestros (/operadores?tab=info_general&conductor_id=...)
+  useEffect(() => {
+    if (!initialConductorId) return;
+    if (selectedConductor && String(selectedConductor.id) === String(initialConductorId)) return;
+    const match = (conductores || []).find((c) => String(c.id) === String(initialConductorId));
+    if (match) {
+      handleSelect(match);
+    } else if (conductores && conductores.length > 0) {
+      recargarConductor(initialConductorId);
+    }
+  }, [initialConductorId, conductores, selectedConductor, handleSelect, recargarConductor]);
+
+  const handleGuardarSeguimientoExpediente = async (e, siniestroId) => {
+    e.preventDefault();
+    if (!siniestroId || !segForm.accion.trim() || !segForm.nota.trim()) {
+      Swal.fire('Campos requeridos', 'Ingresa la acción y el detalle del seguimiento.', 'warning');
+      return;
+    }
+    setGuardandoSeg(true);
+    try {
       const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-      fetch(`${API_BASE}/api/conductores/${conductor.id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-        .then(res => res.ok ? res.json() : null)
-        .then(full => {
-          if (full) {
-            setSelectedConductor(prev => (prev?.id === conductor.id ? { ...prev, ...full } : prev));
-          }
-        })
-        .catch(() => {});
+      const res = await fetch(`${API_BASE}/api/siniestros/${siniestroId}/seguimientos`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          fecha: segForm.fecha,
+          accion: segForm.accion.trim(),
+          nota: segForm.nota.trim(),
+          estatus_nuevo: segForm.estatus_nuevo || null,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || json?.message || 'No se pudo registrar el seguimiento.');
+
+      setSegForm({
+        fecha: new Date().toISOString().slice(0, 10),
+        accion: '',
+        estatus_nuevo: json.estatus_seguimiento || '',
+        nota: '',
+      });
+      if (selectedConductor?.id) {
+        recargarConductor(selectedConductor.id);
+      }
+      Swal.fire({
+        icon: 'success',
+        title: 'Seguimiento guardado',
+        text: 'Se actualizó el expediente del conductor y el módulo de Siniestros.',
+        timer: 2000,
+        showConfirmButton: false,
+      });
+    } catch (err) {
+      Swal.fire('Error', err.message || 'No se pudo guardar el seguimiento.', 'error');
+    } finally {
+      setGuardandoSeg(false);
     }
   };
 
   const defaultConductor = {
     nombre: '------------------------', id: '---', tarjeton: '---', estatus: '---', tipo_tarjeton: '---',
+    expedicion_tarjeton: null, vencimiento_tarjeton: null, numero_licencia: null,
     vigencia_licencia: null, sexo: '---', fecha_nacimiento: null,
     telefono: '---', referencia_1: '---', referencia_2: '---',
-    fecha_ingreso: null, fecha_reingreso: null, amonestaciones_detalle: [], reconocimientos_detalle: [],
+    fecha_ingreso: null, fecha_reingreso: null, fecha_contrato: null, numero_empleado: null, validacion_rh_daf: false, amonestaciones_detalle: [], reconocimientos_detalle: [],
     accidentes_siniestros: 0, faltas: 0, retardos: 0, amonestaciones: 0,
     reconocimientos: 0, permutas: 0, permisos: 0, condicionamientos_medicos: '---',
     condicionamientos_juridicos: '---', evaluacion: '---', observaciones: '---',
@@ -863,8 +1139,8 @@ export default function InfoGeneralOperador({ conductores }) {
       items = parseDetalle(displayConductor.permutas_detalle);
     } else if (tipo === 'accidentes_siniestros') {
       titulo = 'Historial de Accidentes y Siniestros';
-      badgeColor = 'bg-orange-100 text-orange-800';
-      items = parseDetalle(displayConductor.accidentes_siniestros_detalle);
+      badgeColor = 'bg-rose-100 text-rose-800';
+      items = obtenerSiniestrosConsolidados(displayConductor);
     }
 
     setMetricModal({
@@ -876,6 +1152,17 @@ export default function InfoGeneralOperador({ conductores }) {
   };
 
   const displayConductor = selectedConductor || defaultConductor;
+  const siniestrosConsolidados = useMemo(
+    () => obtenerSiniestrosConsolidados(displayConductor),
+    [displayConductor]
+  );
+  const totalSiniestrosAbiertos = useMemo(
+    () =>
+      siniestrosConsolidados.filter((s) =>
+        ['ABIERTO', 'EN_SEGUIMIENTO', 'EN_PROCESO_LEGAL'].includes(s.estatus_seguimiento)
+      ).length,
+    [siniestrosConsolidados]
+  );
 
   const handlePrint = () => {
     if (!selectedConductor) return;
@@ -934,7 +1221,7 @@ export default function InfoGeneralOperador({ conductores }) {
               <input
                 type="text"
                 className="block w-full pl-10 pr-3 py-2.5 border border-gray-300 rounded-lg leading-5 bg-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#65002D]/20 focus:border-[#65002D] text-sm transition-all"
-                placeholder="Buscar por Nombre o Tarjetón..."
+                placeholder="Buscar por Nombre, Tarjetón o No. Empleado..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -952,7 +1239,10 @@ export default function InfoGeneralOperador({ conductores }) {
                         >
                           <div>
                             <p className="text-sm font-bold text-gray-900">{c.nombre}</p>
-                            <p className="text-xs text-gray-500">Tarjetón: {c.tarjeton ? c.tarjeton.split('_BAJA_')[0] : '---'}</p>
+                            <p className="text-xs text-gray-500">
+                              Tarjetón: {c.tarjeton ? c.tarjeton.split('_BAJA_')[0] : '---'}
+                              {c.numero_empleado ? ` · No. Empleado: ${c.numero_empleado}` : ''}
+                            </p>
                           </div>
                           <span className={`px-2 py-0.5 text-xs font-semibold rounded-full ${c.estatus === 'activo' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
                             {c.estatus === 'activo' ? 'Activo' : 'Baja'}
@@ -1013,29 +1303,54 @@ export default function InfoGeneralOperador({ conductores }) {
                 </h2>
                 <div className="flex items-center gap-2 mt-1 text-xs text-gray-600 flex-wrap">
                   <span><strong className="text-gray-700">Tarjetón:</strong> {displayConductor.tarjeton ? displayConductor.tarjeton.split('_BAJA_')[0] : '---'}</span>
+                  <span className="text-gray-300">|</span>
+                  <span><strong className="text-gray-700">No. Empleado:</strong> {displayConductor.numero_empleado || 'No registrado'}</span>
+                  <span className="text-gray-300">|</span>
+                  <span><strong className="text-gray-700">Exp. Tarjetón:</strong> {displayConductor.expedicion_tarjeton ? formatearFechaDetalle(displayConductor.expedicion_tarjeton) : 'No registrada'}</span>
+                  <span className="text-gray-300">|</span>
+                  <span><strong className="text-gray-700">Venc. Tarjetón:</strong> {displayConductor.vencimiento_tarjeton ? formatearFechaDetalle(displayConductor.vencimiento_tarjeton) : 'No registrada'}</span>
                 </div>
               </div>
             </div>
 
-            {/* Lado Derecho: Estatus + Vigencia Licencia */}
+            {/* Lado Derecho: Estatus + Validación RH/DAF + Vigencia Licencia */}
             <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-gray-100">
-              <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
-                displayConductor.estatus === 'activo' 
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                  : (displayConductor.estatus === '---' 
-                      ? 'bg-gray-100 text-gray-500 border border-gray-200' 
-                      : 'bg-rose-50 text-rose-800 border border-rose-200')
-              }`}>
-                <span className={`h-1.5 w-1.5 rounded-full mr-1.5 ${
-                  displayConductor.estatus === 'activo' ? 'bg-emerald-500' : (displayConductor.estatus === '---' ? 'bg-gray-400' : 'bg-rose-500')
-                }`}></span>
-                {displayConductor.estatus === 'activo' ? 'ACTIVO' : (displayConductor.estatus === '---' ? 'SIN DATOS' : 'BAJA')}
-              </span>
-              <div className="text-[11px] text-gray-500 text-right">
-                <span className="font-semibold text-gray-600">Vigencia Licencia: </span>
-                <span className="font-medium text-gray-800">
-                  {displayConductor.vigencia_licencia ? new Date(displayConductor.vigencia_licencia).toLocaleDateString() : 'No registrada'}
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
+                  displayConductor.estatus === 'activo' 
+                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
+                    : (displayConductor.estatus === '---' 
+                        ? 'bg-gray-100 text-gray-500 border border-gray-200' 
+                        : 'bg-rose-50 text-rose-800 border border-rose-200')
+                }`}>
+                  <span className={`h-1.5 w-1.5 rounded-full mr-1.5 ${
+                    displayConductor.estatus === 'activo' ? 'bg-emerald-500' : (displayConductor.estatus === '---' ? 'bg-gray-400' : 'bg-rose-500')
+                  }`}></span>
+                  {displayConductor.estatus === 'activo' ? 'ACTIVO' : (displayConductor.estatus === '---' ? 'SIN DATOS' : 'BAJA')}
                 </span>
+                {displayConductor.estatus !== '---' && (
+                  <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wide border ${
+                    displayConductor.validacion_rh_daf
+                      ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                      : 'bg-slate-100 text-slate-600 border-slate-300'
+                  }`}>
+                    {displayConductor.validacion_rh_daf ? '✓ Contratado (RH / DAF)' : 'Pendiente RH / DAF'}
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-gray-500 text-right leading-snug">
+                <div>
+                  <span className="font-semibold text-gray-600">No. Licencia: </span>
+                  <span className="font-medium text-gray-800 uppercase">
+                    {displayConductor.numero_licencia || 'No registrada'}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-semibold text-gray-600">Vencimiento Licencia: </span>
+                  <span className="font-medium text-gray-800">
+                    {displayConductor.vigencia_licencia ? formatearFechaDetalle(displayConductor.vigencia_licencia) : 'No registrada'}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -1094,6 +1409,16 @@ export default function InfoGeneralOperador({ conductores }) {
                 <svg className="w-6 h-6 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
               </div>
 
+              <div className="bg-gray-50 p-3 rounded-lg border border-gray-100 flex items-center justify-between">
+                <div>
+                  <span className="text-gray-500 text-[10px] uppercase tracking-wider font-bold block">Fecha de Contrato</span>
+                  <span className="text-gray-900 font-bold text-base mt-0.5 block">
+                    {displayConductor.fecha_contrato ? formatearFechaDetalle(displayConductor.fecha_contrato) : 'No registrada'}
+                  </span>
+                </div>
+                <svg className="w-6 h-6 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+              </div>
+
               {displayConductor.fecha_reingreso && (
                 <div className="bg-amber-50/70 p-3 rounded-lg border border-amber-200/80 flex items-center justify-between">
                   <div>
@@ -1139,7 +1464,7 @@ export default function InfoGeneralOperador({ conductores }) {
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
                 </span>
                 <span className="text-2xl sm:text-3xl font-black text-rose-900">
-                  {displayConductor.accidentes_siniestros ?? 0}
+                  {Math.max(Number(displayConductor.accidentes_siniestros ?? 0), siniestrosConsolidados.length)}
                 </span>
               </div>
               <div className="text-[11px] text-rose-800 uppercase font-bold tracking-wider text-left w-full mt-1">
@@ -1326,6 +1651,205 @@ export default function InfoGeneralOperador({ conductores }) {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* ==================== 9. ANTECEDENTES DE SINIESTROS Y SEGUIMIENTO VINCULADO ==================== */}
+        <div className="bg-white rounded-xl shadow-xs border border-gray-200/80 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-gray-100">
+            <h3 className="text-sm font-bold flex items-center gap-2 uppercase tracking-wide m-0" style={{ color: '#65002D' }}>
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+              Antecedentes de Siniestros y Seguimiento
+            </h3>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="px-2.5 py-0.5 rounded-full font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                {siniestrosConsolidados.length} {siniestrosConsolidados.length === 1 ? 'antecedente' : 'antecedentes'}
+              </span>
+              {totalSiniestrosAbiertos > 0 && (
+                <span className="px-2.5 py-0.5 rounded-full font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                  {totalSiniestrosAbiertos} en seguimiento
+                </span>
+              )}
+            </div>
+          </div>
+
+          {!selectedConductor ? (
+            <p className="text-xs text-gray-400 italic text-center py-6 m-0">
+              Selecciona una persona conductora para consultar sus antecedentes de siniestros y dar seguimiento.
+            </p>
+          ) : siniestrosConsolidados.length === 0 ? (
+            <div className="py-6 px-4 bg-gray-50/70 border border-dashed border-gray-200 rounded-xl text-center">
+              <p className="text-xs text-gray-500 font-medium m-0">
+                Esta persona conductora no cuenta con antecedentes de accidentes o siniestros registrados.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {siniestrosConsolidados.map((sin) => {
+                const estaExpandido = siniestroExpandidoId === sin.key;
+                const badgeCls = BADGE_ESTATUS_SEG[sin.estatus_seguimiento] || 'bg-gray-100 text-gray-700 border-gray-200';
+                return (
+                  <div
+                    key={sin.key}
+                    className="border border-gray-200 rounded-xl overflow-hidden bg-gray-50/40"
+                  >
+                    <div
+                      className="p-3.5 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 cursor-pointer hover:bg-gray-50/80 transition-colors"
+                      onClick={() => {
+                        setSiniestroExpandidoId((prev) => (prev === sin.key ? null : sin.key));
+                        setSegForm({
+                          fecha: new Date().toISOString().slice(0, 10),
+                          accion: '',
+                          estatus_nuevo: sin.estatus_seguimiento || '',
+                          nota: '',
+                        });
+                      }}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-[#65002D] text-white">
+                            {sin.tipo_label}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                            {sin.folio}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${badgeCls}`}>
+                            {sin.estado}
+                          </span>
+                          {sin.responsabilidad && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                              Resp.: {ETIQUETAS_RESPONSABILIDAD[sin.responsabilidad] || sin.responsabilidad}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-gray-800 font-medium">
+                          <strong>Unidad {sin.unidad}</strong> · {sin.ruta} · {sin.ubicacion}
+                        </div>
+                        <div className="text-xs text-gray-600 line-clamp-2">{sin.motivo}</div>
+                      </div>
+
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1 shrink-0">
+                        <span className="text-xs font-mono font-bold text-gray-900">
+                          {formatearFechaDetalle(sin.fecha)} {sin.hora ? `· ${sin.hora}` : ''}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[#65002D]">
+                          {estaExpandido ? 'Ocultar seguimiento ▲' : `Ver detalle y seguimiento (${sin.seguimientos.length}) ▼`}
+                        </span>
+                      </div>
+                    </div>
+
+                    {estaExpandido && (
+                      <div className="p-3.5 border-t border-gray-200 bg-slate-50/70 space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                          <div className="bg-white border border-gray-200 rounded-lg p-2.5">
+                            <span className="text-[10px] font-bold uppercase text-gray-400 block">Afectados</span>
+                            <strong className="text-gray-800">
+                              {sin.lesionados} lesionado(s) · {sin.fallecidos} fallecido(s)
+                            </strong>
+                          </div>
+                          <div className="bg-white border border-gray-200 rounded-lg p-2.5">
+                            <span className="text-[10px] font-bold uppercase text-gray-400 block">Daños / Seguro</span>
+                            <strong className="text-gray-800">
+                              {sin.danos_unidad || 'Sin especificar'}
+                              {sin.aseguradora ? ` · ${sin.aseguradora}` : ''}
+                            </strong>
+                          </div>
+                          <div className="bg-white border border-gray-200 rounded-lg p-2.5">
+                            <span className="text-[10px] font-bold uppercase text-gray-400 block">Origen</span>
+                            <strong className="text-gray-800">{sin.origen}</strong>
+                          </div>
+                        </div>
+
+                        {/* Timeline de seguimientos */}
+                        {sin.seguimientos.length > 0 && (
+                          <div className="space-y-1.5">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 block">
+                              Historial de Seguimiento
+                            </span>
+                            {sin.seguimientos.map((sg) => (
+                              <div
+                                key={sg.id}
+                                className="bg-white border border-gray-200 border-l-4 border-l-[#65002D] rounded-lg p-2.5 text-xs"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 mb-0.5">
+                                  <strong className="text-gray-900">{sg.accion}</strong>
+                                  <span className="text-[11px] font-mono text-gray-500">
+                                    {formatearFechaDetalle(sg.fecha)}
+                                  </span>
+                                </div>
+                                <p className="text-gray-700 m-0">{sg.nota}</p>
+                                <span className="text-[10px] text-gray-400 block mt-1">
+                                  Registró: {sg.registrado_por}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Formulario directo para dar seguimiento desde el expediente */}
+                        {sin.vinculado_formal && sin.siniestro_id && (
+                          <form
+                            onSubmit={(e) => handleGuardarSeguimientoExpediente(e, sin.siniestro_id)}
+                            className="bg-white border border-gray-200 rounded-lg p-3 space-y-2"
+                          >
+                            <span className="text-xs font-bold text-[#65002D] block">
+                              Registrar nuevo seguimiento
+                            </span>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <input
+                                type="date"
+                                value={segForm.fecha}
+                                onChange={(e) => setSegForm((p) => ({ ...p, fecha: e.target.value }))}
+                                className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs"
+                                required
+                              />
+                              <input
+                                type="text"
+                                value={segForm.accion}
+                                onChange={(e) => setSegForm((p) => ({ ...p, accion: e.target.value }))}
+                                placeholder="Acción / Diligencia *"
+                                className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs"
+                                required
+                              />
+                              <select
+                                value={segForm.estatus_nuevo}
+                                onChange={(e) => setSegForm((p) => ({ ...p, estatus_nuevo: e.target.value }))}
+                                className="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs"
+                              >
+                                <option value="">Mantener estatus</option>
+                                <option value="ABIERTO">Abierto</option>
+                                <option value="EN_SEGUIMIENTO">En seguimiento</option>
+                                <option value="EN_PROCESO_LEGAL">En proceso legal</option>
+                                <option value="CERRADO">Cerrado</option>
+                              </select>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={segForm.nota}
+                              onChange={(e) => setSegForm((p) => ({ ...p, nota: e.target.value }))}
+                              placeholder="Detalle del seguimiento, acuerdo, capacitación o dictamen..."
+                              className="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs"
+                              required
+                            />
+                            <div className="flex justify-end">
+                              <button
+                                type="submit"
+                                disabled={guardandoSeg}
+                                className="px-3.5 py-1.5 rounded-lg bg-[#65002D] hover:bg-[#4d0022] text-white text-xs font-bold border-0 cursor-pointer disabled:opacity-50"
+                              >
+                                {guardandoSeg ? 'Guardando...' : '+ Guardar Seguimiento'}
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 

@@ -1,18 +1,22 @@
-import React, { useState, useEffect, useLayoutEffect, useRef, useContext, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useContext, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import Header from '../../components/Header/Header';
 import { AuthContext } from '../../context/AuthContext';
 import API_BASE from '../../config/api';
 import './Operadores.css';
 import InfoGeneralOperador from './InfoGeneralOperador';
+import KardexExpedienteT6 from './KardexExpedienteT6';
+import { acquireBodyScrollLock, invalidateConductorKardexCache } from '../../utils/generarPDFExpedienteConductor';
 import AppleDatePicker from '../Mantenimiento/components/AppleDatePicker';
 import GeneracionGafete from './GeneracionGafete';
 import EstadisticasOperadores from './EstadisticasOperadores';
 import GestionFaltasOperadores from './GestionFaltasOperadores';
 import ItinerarioAsistencias from './ItinerarioAsistencias';
+import ReporteriaVigencias from './ReporteriaVigencias';
 import ModalAsignarFechas from './ModalAsignarFechas';
+import ModalCapacitacionesConductor from './ModalCapacitacionesConductor';
 import LoaderBusAcotma from '../../components/PantallaCarga/LoaderBusAcotma';
 import PantallaCargaAcotma from '../../components/PantallaCarga/PantallaCargaAcotma';
 
@@ -390,6 +394,9 @@ export default function Operadores() {
   const [filterTipo, setFilterTipo] = useState('');
   const [filterEstadoServicio, setFilterEstadoServicio] = useState('');
   const [soloBajasKardex, setSoloBajasKardex] = useState(false);
+  const [kardexViewMode, setKardexViewMode] = useState('tabla'); // 'tabla' | 'expediente'
+  const [selectedKardexConductor, setSelectedKardexConductor] = useState(null);
+  const [showKardexSuggestions, setShowKardexSuggestions] = useState(false);
   const navigate = useNavigate();
 
   // Paginación para Kardex
@@ -405,15 +412,19 @@ export default function Operadores() {
   const [nombres, setNombres] = useState('');
   const [apellidos, setApellidos] = useState('');
   const [tipoTarjeton, setTipoTarjeton] = useState('');
+  const [expedicionTarjeton, setExpedicionTarjeton] = useState('');
+  const [vencimientoTarjeton, setVencimientoTarjeton] = useState('');
+  const [numeroLicencia, setNumeroLicencia] = useState('');
   const [vigenciaLicencia, setVigenciaLicencia] = useState('');
   const [sexo, setSexo] = useState('');
   const [fechaNacimiento, setFechaNacimiento] = useState('');
   const [telefono, setTelefono] = useState('');
-  const [ref1Nombre, setRef1Nombre] = useState('');
   const [ref1Telefono, setRef1Telefono] = useState('');
-  const [ref2Nombre, setRef2Nombre] = useState('');
   const [ref2Telefono, setRef2Telefono] = useState('');
   const [fechaIngreso, setFechaIngreso] = useState('');
+  const [fechaContrato, setFechaContrato] = useState('');
+  const [numeroEmpleado, setNumeroEmpleado] = useState('');
+  const [validacionRhDaf, setValidacionRhDaf] = useState(false);
   const [foto, setFoto] = useState(null);
   const [qrFile, setQrFile] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -467,19 +478,38 @@ export default function Operadores() {
     }
   };
 
-  const handleRefNombreChange = (e, setter) => {
+  const handleNumeroLicenciaChange = (e) => {
     const val = e.target.value.toUpperCase();
-    const filtered = val.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ\s]/g, '');
-    if (filtered.length <= 100) {
-      setter(filtered);
+    const filtered = val.replace(/[^A-Z0-9/\s-]/g, '');
+    if (filtered.length <= 50) {
+      setNumeroLicencia(filtered);
     }
   };
 
-  const parseRef = (refStr) => {
-    if (!refStr) return ['', ''];
-    const parts = refStr.split(' - ');
-    if (parts.length === 2) return parts;
-    return [parts[0] || '', parts.slice(1).join(' - ') || ''];
+  const extractRefPhone = (refStr) => {
+    if (!refStr) return '';
+    const str = String(refStr).trim();
+    const parts = str.split(' - ');
+    const candidate = parts.length >= 2 ? parts[parts.length - 1] : str;
+    return candidate.replace(/\D/g, '').slice(0, 10);
+  };
+
+  const handleNumeroEmpleadoChange = (e) => {
+    const val = e.target.value.toUpperCase();
+    const filtered = val.replace(/[^A-Z0-9-]/g, '');
+    if (filtered.length <= 50) {
+      setNumeroEmpleado(filtered);
+    }
+  };
+
+  const formatFechaCorta = (fechaStr) => {
+    if (!fechaStr) return '';
+    const raw = String(fechaStr).substring(0, 10);
+    const partes = raw.split('-');
+    if (partes.length === 3 && partes[0].length === 4) {
+      return `${partes[2]}/${partes[1]}/${partes[0]}`;
+    }
+    return raw;
   };
 
   const handleTarjetonChange = (e) => {
@@ -518,22 +548,24 @@ export default function Operadores() {
           if (c.nombres) setNombres(c.nombres.toUpperCase());
           if (c.apellidos) setApellidos(c.apellidos.toUpperCase());
           if (c.tipo_tarjeton) setTipoTarjeton(c.tipo_tarjeton);
+          if (c.expedicion_tarjeton) setExpedicionTarjeton(String(c.expedicion_tarjeton).substring(0, 10));
+          if (c.vencimiento_tarjeton) setVencimientoTarjeton(String(c.vencimiento_tarjeton).substring(0, 10));
           if (c.sexo) setSexo(c.sexo);
           if (c.telefono) setTelefono(c.telefono);
-          if (c.vigencia_licencia) setVigenciaLicencia(c.vigencia_licencia);
+          if (c.numero_licencia) setNumeroLicencia(c.numero_licencia.toUpperCase());
+          if (c.vigencia_licencia) setVigenciaLicencia(String(c.vigencia_licencia).substring(0, 10));
           if (c.fecha_nacimiento) setFechaNacimiento(c.fecha_nacimiento);
           // Para reingreso: la fecha a mostrar debe ser la nueva fecha de reingreso (por defecto hoy)
           // La primera fecha original queda guardada intacta en el expediente del operador
           setFechaIngreso(new Date().toISOString().split('T')[0]);
+          if (c.fecha_contrato) setFechaContrato(String(c.fecha_contrato).substring(0, 10));
+          if (c.numero_empleado) setNumeroEmpleado(String(c.numero_empleado).toUpperCase());
+          setValidacionRhDaf(Boolean(c.validacion_rh_daf));
           if (c.referencia_1) {
-            const [r1n, r1t] = parseRef(c.referencia_1);
-            setRef1Nombre(r1n ? r1n.toUpperCase() : '');
-            setRef1Telefono(r1t || '');
+            setRef1Telefono(extractRefPhone(c.referencia_1));
           }
           if (c.referencia_2) {
-            const [r2n, r2t] = parseRef(c.referencia_2);
-            setRef2Nombre(r2n ? r2n.toUpperCase() : '');
-            setRef2Telefono(r2t || '');
+            setRef2Telefono(extractRefPhone(c.referencia_2));
           }
         }
       } else {
@@ -546,7 +578,30 @@ export default function Operadores() {
     }
   };
 
-  const [activeTab, setActiveTab] = useState('catalogo'); // 'catalogo' o 'kardex' o 'info_general'
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const validTabs = ['catalogo', 'kardex', 'gestion_faltas', 'itinerario', 'info_general', 'generacion_gafete', 'reporteria'];
+    return tabParam && validTabs.includes(tabParam) ? tabParam : 'catalogo';
+  });
+  const [initialConductorId, setInitialConductorId] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('conductor_id') || null;
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const tabParam = params.get('tab');
+    const condParam = params.get('conductor_id');
+    const validTabs = ['catalogo', 'kardex', 'gestion_faltas', 'itinerario', 'info_general', 'generacion_gafete', 'reporteria'];
+    if (tabParam && validTabs.includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+    if (condParam) {
+      setInitialConductorId(condParam);
+    }
+  }, [location.search]);
   const [savingId, setSavingId] = useState(null);
 
   // Modal Detalles (Amonestaciones/Reconocimientos)
@@ -554,7 +609,22 @@ export default function Operadores() {
   const [detailsType, setDetailsType] = useState(''); // 'amonestaciones' or 'reconocimientos'
   const [detailsConductor, setDetailsConductor] = useState(null);
   const [newDetailMotivo, setNewDetailMotivo] = useState('');
+  const [newSiniestroFecha, setNewSiniestroFecha] = useState(() => new Date().toISOString().split('T')[0]);
+  const [newSiniestroTipo, setNewSiniestroTipo] = useState('Choque');
+  const [newSiniestroTipoCustom, setNewSiniestroTipoCustom] = useState('');
+  const [newSiniestroResponsabilidad, setNewSiniestroResponsabilidad] = useState('CONDUCTOR');
   const [savingDetail, setSavingDetail] = useState(false);
+
+  // Modal Acumulativo de Capacitaciones (Fecha -> Curso -> Horas)
+  const [capModalOpen, setCapModalOpen] = useState(false);
+  const [capModalConductor, setCapModalConductor] = useState(null);
+  const [capModalInitialFecha, setCapModalInitialFecha] = useState('');
+
+  const openCapacitacionModal = useCallback((c, fechaPreseleccionada = '') => {
+    setCapModalConductor(c);
+    setCapModalInitialFecha(fechaPreseleccionada || '');
+    setCapModalOpen(true);
+  }, []);
 
   const getDetailArray = (conductor, type) => {
     if (!conductor) return [];
@@ -612,12 +682,21 @@ export default function Operadores() {
     return items;
   };
 
-  const openDetailsModal = (c, type) => {
+  const openDetailsModal = useCallback((c, type) => {
     setDetailsType(type);
     setDetailsConductor(c);
     setNewDetailMotivo('');
+    setNewSiniestroFecha(new Date().toISOString().split('T')[0]);
+    setNewSiniestroTipo('Choque');
+    setNewSiniestroTipoCustom('');
+    setNewSiniestroResponsabilidad('CONDUCTOR');
     setShowDetailsModal(true);
-  };
+  }, []);
+
+  const handleClearKardexSelection = useCallback(() => {
+    setSelectedKardexConductor(null);
+    setSearchTerm('');
+  }, []);
 
   const handleAddDetail = async (e) => {
     e.preventDefault();
@@ -626,7 +705,31 @@ export default function Operadores() {
     setSavingDetail(true);
     const fieldName = `${detailsType}_detalle`;
     const existing = getDetailArray(detailsConductor, detailsType);
-    const newDetail = { id: Date.now(), motivo: newDetailMotivo.trim(), fecha: new Date().toISOString() };
+
+    let newDetail;
+    if (detailsType === 'accidentes_siniestros') {
+      const respMap = {
+        CONDUCTOR: 'Conductor',
+        TERCERO: 'Particular',
+        CADA_QUIEN: 'Cada quien su daño'
+      };
+      const tipoFinal = newSiniestroTipo === 'Otro'
+        ? (newSiniestroTipoCustom.trim() || 'Otro Siniestro')
+        : newSiniestroTipo;
+
+      newDetail = {
+        id: Date.now(),
+        fecha: newSiniestroFecha || new Date().toISOString().split('T')[0],
+        tipo: tipoFinal,
+        tipo_label: tipoFinal,
+        responsabilidad: newSiniestroResponsabilidad,
+        responsable: respMap[newSiniestroResponsabilidad] || 'Conductor',
+        motivo: newDetailMotivo.trim()
+      };
+    } else {
+      newDetail = { id: Date.now(), motivo: newDetailMotivo.trim(), fecha: new Date().toISOString() };
+    }
+
     const updatedDetails = [...existing, newDetail];
 
     try {
@@ -641,6 +744,7 @@ export default function Operadores() {
       if (!res.ok) throw new Error('Error al guardar detalle');
 
       setNewDetailMotivo('');
+      invalidateConductorKardexCache(detailsConductor.id);
       fetchConductores(true); // silent fetch para no recargar visualmente el fondo
 
       setDetailsConductor({
@@ -673,6 +777,7 @@ export default function Operadores() {
       });
       if (!res.ok) throw new Error('Error al eliminar detalle');
 
+      invalidateConductorKardexCache(detailsConductor.id);
       fetchConductores(true); // silent fetch para no parpadear toda la tabla
       setDetailsConductor({
         ...detailsConductor,
@@ -739,6 +844,7 @@ export default function Operadores() {
     if (!res.ok) {
       throw new Error('Error al guardar');
     }
+    invalidateConductorKardexCache(id);
   };
 
   // Carga inicial y limpieza de peticiones al desmontar
@@ -751,18 +857,12 @@ export default function Operadores() {
     };
   }, []);
 
-  // Bloquear scroll de fondo cuando hay modales abiertos
+  // Bloqueo seguro por referencia: nunca deja trabado el scroll al cerrar modales
   useEffect(() => {
-    const isAnyModalOpen = showDetailsModal || showEditModal || showAddModal;
-    if (isAnyModalOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [showDetailsModal, showEditModal, showAddModal]);
+    const isAnyModalOpen = showDetailsModal || showEditModal || showAddModal || modalFaltasOpen || capModalOpen;
+    if (!isAnyModalOpen) return undefined;
+    return acquireBodyScrollLock();
+  }, [showDetailsModal, showEditModal, showAddModal, modalFaltasOpen, capModalOpen]);
 
   const handleOpenAddModal = () => {
     setNombres('');
@@ -771,17 +871,21 @@ export default function Operadores() {
     setTarjetonStatus(null);
     setVerificandoTarjeton(false);
     setTipoTarjeton('');
+    setExpedicionTarjeton('');
+    setVencimientoTarjeton('');
+    setNumeroLicencia('');
     setFoto(null);
     setQrFile(null);
     setVigenciaLicencia('');
     setSexo('');
     setFechaNacimiento('');
     setTelefono('');
-    setRef1Nombre('');
     setRef1Telefono('');
-    setRef2Nombre('');
     setRef2Telefono('');
     setFechaIngreso('');
+    setFechaContrato('');
+    setNumeroEmpleado('');
+    setValidacionRhDaf(false);
     setShowAddModal(true);
   };
 
@@ -830,21 +934,24 @@ export default function Operadores() {
       if (tarjetonManual.trim()) {
         payload.tarjeton = tarjetonManual.trim();
       }
+      if (expedicionTarjeton) payload.expedicion_tarjeton = expedicionTarjeton;
+      if (vencimientoTarjeton) payload.vencimiento_tarjeton = vencimientoTarjeton;
+      if (numeroLicencia.trim()) payload.numero_licencia = numeroLicencia.trim().toUpperCase();
       if (vigenciaLicencia) payload.vigencia_licencia = vigenciaLicencia;
       if (sexo) payload.sexo = sexo;
       if (fechaNacimiento) payload.fecha_nacimiento = fechaNacimiento;
       if (telefono) payload.telefono = telefono;
-      const ref1 = [ref1Nombre.trim().toUpperCase(), ref1Telefono.trim()].filter(Boolean).join(' - ');
-      if (ref1) payload.referencia_1 = ref1;
-
-      const ref2 = [ref2Nombre.trim().toUpperCase(), ref2Telefono.trim()].filter(Boolean).join(' - ');
-      if (ref2) payload.referencia_2 = ref2;
+      if (ref1Telefono.trim()) payload.referencia_1 = ref1Telefono.trim();
+      if (ref2Telefono.trim()) payload.referencia_2 = ref2Telefono.trim();
       
       if (tarjetonStatus?.es_baja) {
         payload.fecha_reingreso = fechaIngreso;
       } else if (fechaIngreso) {
         payload.fecha_ingreso = fechaIngreso;
       }
+      if (fechaContrato) payload.fecha_contrato = fechaContrato;
+      if (numeroEmpleado.trim()) payload.numero_empleado = numeroEmpleado.trim().toUpperCase();
+      payload.validacion_rh_daf = Boolean(validacionRhDaf);
 
       const res = await fetch(`${API_BASE}/api/conductores`, {
         method: 'POST',
@@ -924,19 +1031,19 @@ export default function Operadores() {
     setNombres(c.nombres ? c.nombres.toUpperCase() : '');
     setApellidos(c.apellidos ? c.apellidos.toUpperCase() : '');
     setTipoTarjeton(c.tipo_tarjeton === 'C' ? 'C' : 'B');
-    setVigenciaLicencia(c.vigencia_licencia || '');
+    setExpedicionTarjeton(c.expedicion_tarjeton ? String(c.expedicion_tarjeton).substring(0, 10) : '');
+    setVencimientoTarjeton(c.vencimiento_tarjeton ? String(c.vencimiento_tarjeton).substring(0, 10) : '');
+    setNumeroLicencia(c.numero_licencia ? c.numero_licencia.toUpperCase() : '');
+    setVigenciaLicencia(c.vigencia_licencia ? String(c.vigencia_licencia).substring(0, 10) : '');
     setSexo(c.sexo || '');
     setFechaNacimiento(c.fecha_nacimiento || '');
     setTelefono(c.telefono || '');
-
-    const [r1n, r1t] = parseRef(c.referencia_1);
-    setRef1Nombre(r1n ? r1n.toUpperCase() : '');
-    setRef1Telefono(r1t);
-
-    const [r2n, r2t] = parseRef(c.referencia_2);
-    setRef2Nombre(r2n ? r2n.toUpperCase() : '');
-    setRef2Telefono(r2t);
+    setRef1Telefono(extractRefPhone(c.referencia_1));
+    setRef2Telefono(extractRefPhone(c.referencia_2));
     setFechaIngreso(c.fecha_ingreso || '');
+    setFechaContrato(c.fecha_contrato ? String(c.fecha_contrato).substring(0, 10) : '');
+    setNumeroEmpleado(c.numero_empleado ? String(c.numero_empleado).toUpperCase() : '');
+    setValidacionRhDaf(Boolean(c.validacion_rh_daf));
     setFoto(null);
     setQrFile(null);
     setShowEditModal(true);
@@ -985,17 +1092,20 @@ export default function Operadores() {
         nombres: nombresLimpio.toUpperCase(),
         apellidos: apellidosLimpio.toUpperCase(),
         tipo_tarjeton: tipoTarjeton.trim(),
+        expedicion_tarjeton: expedicionTarjeton || null,
+        vencimiento_tarjeton: vencimientoTarjeton || null,
+        numero_licencia: numeroLicencia.trim().toUpperCase() || null,
+        vigencia_licencia: vigenciaLicencia || null,
       };
-      if (vigenciaLicencia) payload.vigencia_licencia = vigenciaLicencia;
       if (sexo) payload.sexo = sexo;
       if (fechaNacimiento) payload.fecha_nacimiento = fechaNacimiento;
       if (telefono) payload.telefono = telefono;
-      const ref1 = [ref1Nombre.trim().toUpperCase(), ref1Telefono.trim()].filter(Boolean).join(' - ');
-      if (ref1) payload.referencia_1 = ref1;
-
-      const ref2 = [ref2Nombre.trim().toUpperCase(), ref2Telefono.trim()].filter(Boolean).join(' - ');
-      if (ref2) payload.referencia_2 = ref2;
+      payload.referencia_1 = ref1Telefono.trim() || null;
+      payload.referencia_2 = ref2Telefono.trim() || null;
       if (fechaIngreso) payload.fecha_ingreso = fechaIngreso;
+      payload.fecha_contrato = fechaContrato || null;
+      payload.numero_empleado = numeroEmpleado.trim().toUpperCase() || null;
+      payload.validacion_rh_daf = Boolean(validacionRhDaf);
 
       const res = await fetch(`${API_BASE}/api/conductores/${selectedConductor.id}`, {
         method: 'PUT',
@@ -1048,6 +1158,7 @@ export default function Operadores() {
         }
       }
 
+      invalidateConductorKardexCache(selectedConductor.id);
       setShowEditModal(false);
       Swal.fire({
         icon: 'success',
@@ -1170,6 +1281,7 @@ export default function Operadores() {
       return (
         (c.nombre && c.nombre.toLowerCase().includes(term)) ||
         (c.tarjeton && c.tarjeton.toLowerCase().includes(term)) ||
+        (c.numero_empleado && String(c.numero_empleado).toLowerCase().includes(term)) ||
         (c.tipo_tarjeton && c.tipo_tarjeton.toLowerCase().includes(term))
       );
     }).sort((a, b) => {
@@ -1182,6 +1294,15 @@ export default function Operadores() {
     setPaginaCatalogo(1);
     setPaginaKardex(1);
   }, [searchTerm, filterTipo, filterEstadoServicio, soloBajasKardex, activeTab]);
+
+  // Mantener sincronizado el conductor seleccionado en Kardex Expediente tras ediciones
+  useEffect(() => {
+    if (!selectedKardexConductor?.id) return;
+    const updated = conductores.find((c) => c.id === selectedKardexConductor.id);
+    if (updated) {
+      setSelectedKardexConductor(updated);
+    }
+  }, [conductores]);
 
   const totalPaginasCatalogo = Math.ceil(filteredConductores.length / catalogoPorPagina) || 1;
   const indiceInicioCatalogo = (paginaCatalogo - 1) * catalogoPorPagina;
@@ -1278,6 +1399,13 @@ export default function Operadores() {
             >
               Itinerario de Asistencias
             </button>
+            <button
+              type="button"
+              className={`tab-btn ${activeTab === 'reporteria' ? 'active' : ''}`}
+              onClick={() => setActiveTab('reporteria')}
+            >
+              Reportería
+            </button>
           </div>
         </div>
 
@@ -1287,7 +1415,7 @@ export default function Operadores() {
           </div>
         )}
 
-        {activeTab !== 'info_general' && activeTab !== 'generacion_gafete' && activeTab !== 'estadisticas' && activeTab !== 'gestion_faltas' && activeTab !== 'itinerario' && (
+        {activeTab !== 'info_general' && activeTab !== 'generacion_gafete' && activeTab !== 'estadisticas' && activeTab !== 'gestion_faltas' && activeTab !== 'itinerario' && activeTab !== 'reporteria' && (
           <div className="bg-white rounded-2xl p-4 mb-6 shadow-sm border border-slate-200">
             <div className="flex flex-col md:flex-row items-center gap-4">
               <div className="relative w-full md:flex-1">
@@ -1298,20 +1426,101 @@ export default function Operadores() {
                 </div>
                 <input
                   type="text"
-                  placeholder="Buscar por nombre, tarjetón o tipo..."
+                  placeholder={
+                    activeTab === 'kardex' && kardexViewMode === 'expediente'
+                      ? 'Buscar conductor por nombre, tarjetón o no. empleado...'
+                      : 'Buscar por nombre, tarjetón, no. empleado o tipo...'
+                  }
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onFocus={() => {
+                    if (activeTab === 'kardex' && kardexViewMode === 'expediente') {
+                      setShowKardexSuggestions(true);
+                    }
+                  }}
+                  onBlur={() => {
+                    setTimeout(() => setShowKardexSuggestions(false), 180);
+                  }}
+                  onChange={(e) => {
+                    setSearchTerm(e.target.value);
+                    if (activeTab === 'kardex' && kardexViewMode === 'expediente') {
+                      setShowKardexSuggestions(true);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && activeTab === 'kardex' && kardexViewMode === 'expediente' && searchTerm.trim()) {
+                      e.preventDefault();
+                      const cleanTerm = searchTerm.trim().toLowerCase();
+                      const exactMatch = filteredConductores.find((c) => {
+                        const t = c.tarjeton ? String(c.tarjeton.split('_BAJA_')[0]).toLowerCase() : '';
+                        return t === cleanTerm || t.replace(/^0+/, '') === cleanTerm.replace(/^0+/, '');
+                      });
+                      const chosen = exactMatch || filteredConductores[0];
+                      if (chosen) {
+                        setSelectedKardexConductor(chosen);
+                        setSearchTerm('');
+                        setShowKardexSuggestions(false);
+                      }
+                    }
+                  }}
                   className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 text-slate-800 text-[0.95rem] rounded-full focus:ring-2 focus:ring-[#6b1d33]/20 focus:border-[#6b1d33] focus:bg-white transition-all outline-none placeholder:text-slate-400"
                 />
                 {searchTerm && (
                   <button
-                    onClick={() => setSearchTerm('')}
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm('');
+                      setShowKardexSuggestions(false);
+                    }}
                     className="absolute inset-y-0 right-0 flex items-center pr-3.5 text-slate-400 hover:text-slate-600 transition-colors"
                   >
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                     </svg>
                   </button>
+                )}
+
+                {/* Desplegable de coincidencias en Kardex Modo Expediente */}
+                {activeTab === 'kardex' && kardexViewMode === 'expediente' && showKardexSuggestions && searchTerm.trim() !== '' && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl max-h-72 overflow-y-auto z-50">
+                    {filteredConductores.length > 0 ? (
+                      <ul className="divide-y divide-slate-100 m-0 p-0 list-none">
+                        {filteredConductores.slice(0, 15).map((c) => {
+                          const tarj = c.tarjeton ? String(c.tarjeton.split('_BAJA_')[0]).padStart(4, '0') : '---';
+                          return (
+                            <li
+                              key={c.id}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                setSelectedKardexConductor(c);
+                                setSearchTerm('');
+                                setShowKardexSuggestions(false);
+                              }}
+                              className="px-4 py-2.5 hover:bg-rose-50/60 cursor-pointer flex items-center justify-between gap-3 transition-colors"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span className="tarjeton-badge shrink-0">{tarj}</span>
+                                <div className="min-w-0">
+                                  <p className="text-sm font-bold text-slate-800 truncate m-0">{c.nombre}</p>
+                                  <p className="text-xs text-slate-500 m-0">Tipo {c.tipo_tarjeton || 'B'}</p>
+                                </div>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 text-[11px] font-bold rounded-full shrink-0 ${
+                                  c.estatus === 'baja' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'
+                                }`}
+                              >
+                                {c.estatus === 'baja' ? 'Baja' : 'Activo'}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <div className="p-4 text-center text-sm text-slate-500">
+                        No se encontraron conductores con "{searchTerm}"
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -1342,7 +1551,7 @@ export default function Operadores() {
               )}
 
               {activeTab === 'kardex' && (
-                <div className="flex w-full md:w-auto items-center gap-3">
+                <div className="flex w-full md:w-auto items-center justify-between md:justify-end gap-3">
                   <label className={`flex items-center gap-2 cursor-pointer text-sm font-bold px-3 py-2 rounded-lg border shadow-sm transition-all ${
                     soloBajasKardex 
                       ? 'bg-red-50 text-red-800 border-red-300 ring-2 ring-red-200' 
@@ -1356,6 +1565,42 @@ export default function Operadores() {
                     />
                     <span>Solo Operadores en Baja</span>
                   </label>
+
+                  {/* Switch de vista estilo Finder (Tabla / Expediente) */}
+                  <div className="finder-view-switch" role="group" aria-label="Cambiar modo de vista del Kardex">
+                    <button
+                      type="button"
+                      className={`finder-view-btn ${kardexViewMode === 'tabla' ? 'active' : ''}`}
+                      onClick={() => setKardexViewMode('tabla')}
+                      title="Vista Tabla Kardex"
+                      aria-label="Vista Tabla Kardex"
+                      aria-pressed={kardexViewMode === 'tabla'}
+                    >
+                      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                        <circle cx="3.5" cy="5" r="1" fill="currentColor" stroke="none" />
+                        <line x1="7" y1="5" x2="17" y2="5" />
+                        <circle cx="3.5" cy="10" r="1" fill="currentColor" stroke="none" />
+                        <line x1="7" y1="10" x2="17" y2="10" />
+                        <circle cx="3.5" cy="15" r="1" fill="currentColor" stroke="none" />
+                        <line x1="7" y1="15" x2="17" y2="15" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className={`finder-view-btn ${kardexViewMode === 'expediente' ? 'active' : ''}`}
+                      onClick={() => setKardexViewMode('expediente')}
+                      title="Vista Expediente del Conductor"
+                      aria-label="Vista Expediente del Conductor"
+                      aria-pressed={kardexViewMode === 'expediente'}
+                    >
+                      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <rect x="2.5" y="2.5" width="6" height="6" rx="1.4" />
+                        <rect x="11.5" y="2.5" width="6" height="6" rx="1.4" />
+                        <rect x="2.5" y="11.5" width="6" height="6" rx="1.4" />
+                        <rect x="11.5" y="11.5" width="6" height="6" rx="1.4" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1412,9 +1657,11 @@ export default function Operadores() {
                 <table className="operadores-table">
                   <thead>
                     <tr>
-                      <th style={{ width: '130px' }}># Tarjetón</th>
+                      <th style={{ width: '120px' }}># Tarjetón</th>
+                      <th style={{ width: '140px' }}>No. Empleado</th>
                       <th>Nombre Completo del Operador</th>
-                      <th style={{ width: '140px' }}>Tipo Tarjetón</th>
+                      <th style={{ width: '130px' }}>Tipo Tarjetón</th>
+                      <th style={{ width: '190px' }}>Contrato / RH DAF</th>
                       <th style={{ width: '160px' }}>Estado Servicio</th>
                       <th style={{ textAlign: 'center', width: '220px' }}>Acciones</th>
                     </tr>
@@ -1422,7 +1669,7 @@ export default function Operadores() {
                   <tbody>
                     {conductoresPaginadosCatalogo.length === 0 ? (
                       <tr>
-                        <td colSpan="5" className="empty-table-cell">
+                        <td colSpan="7" className="empty-table-cell">
                           No se encontraron T6 registrados.
                         </td>
                       </tr>
@@ -1432,11 +1679,58 @@ export default function Operadores() {
                         <td>
                           <span className="tarjeton-badge">{c.tarjeton ? String(c.tarjeton.split('_BAJA_')[0]).padStart(4, '0') : ''}</span>
                         </td>
+                        <td>
+                          {c.numero_empleado ? (
+                            <span style={{
+                              display: 'inline-block',
+                              fontFamily: 'monospace',
+                              fontWeight: '700',
+                              fontSize: '0.82rem',
+                              color: '#334155',
+                              backgroundColor: '#f1f5f9',
+                              border: '1px solid #cbd5e1',
+                              padding: '0.2rem 0.5rem',
+                              borderRadius: '0.375rem'
+                            }}>
+                              {c.numero_empleado}
+                            </span>
+                          ) : (
+                            <span style={{ color: '#94a3b8', fontSize: '0.8rem', fontStyle: 'italic' }}>Sin asignar</span>
+                          )}
+                        </td>
                         <td className="conductor-nombre">{c.nombre}</td>
                         <td>
                           <span className="tipo-badge">
                             TIPO {c.tipo_tarjeton || 'B'}
                           </span>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', alignItems: 'flex-start' }}>
+                            <span style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '0.18rem 0.55rem',
+                              borderRadius: '9999px',
+                              fontSize: '0.72rem',
+                              fontWeight: '700',
+                              textTransform: 'uppercase',
+                              backgroundColor: c.validacion_rh_daf ? '#dcfce7' : '#f1f5f9',
+                              color: c.validacion_rh_daf ? '#166534' : '#64748b',
+                              border: `1px solid ${c.validacion_rh_daf ? '#86efac' : '#cbd5e1'}`
+                            }}>
+                              {c.validacion_rh_daf ? '✓ Validado RH/DAF' : 'Pendiente RH/DAF'}
+                            </span>
+                            {c.fecha_contrato ? (
+                              <span style={{ fontSize: '0.74rem', color: '#475569', fontWeight: '500' }}>
+                                Contrato: {formatFechaCorta(c.fecha_contrato)}
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontStyle: 'italic' }}>
+                                Sin fecha contrato
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td>
                           <StatusDropdown
@@ -1484,6 +1778,16 @@ export default function Operadores() {
           </div>
         </div>
       ) : activeTab === 'kardex' ? (
+          kardexViewMode === 'expediente' ? (
+            <KardexExpedienteT6
+              conductor={selectedKardexConductor}
+              onClearSelection={handleClearKardexSelection}
+              onOpenManageDetails={openDetailsModal}
+              onOpenCapacitaciones={openCapacitacionModal}
+              onEditConductor={handleOpenEditModal}
+              canEdit={canEdit}
+            />
+          ) : (
           <div>
             {/* Controles de Paginación Superior Kardex */}
             {filteredConductores.length > 0 && (
@@ -1519,7 +1823,7 @@ export default function Operadores() {
 
             <div className="operadores-table-card">
               <div className="table-responsive" style={{ overflowX: 'auto' }}>
-                <table className="operadores-table kardex-table" style={{ minWidth: '3500px', tableLayout: 'fixed' }}>
+                <table className="operadores-table kardex-table" style={{ minWidth: '4050px', tableLayout: 'fixed' }}>
                   <thead>
                     <tr>
                       <th style={{ width: '110px' }}>Tarjetón</th>
@@ -1527,6 +1831,9 @@ export default function Operadores() {
                       <th style={{ width: '280px' }}>Nombre completo</th>
                       <th style={{ width: '90px', textAlign: 'center' }}>Edad</th>
                       <th style={{ width: '130px' }}>Estatus</th>
+                      <th style={{ width: '160px' }}>No. Empleado</th>
+                      <th style={{ width: '200px' }}>Fecha de Contrato</th>
+                      <th style={{ width: '185px', textAlign: 'center' }}>Validación RH / DAF</th>
                       <th style={{ width: '210px' }}>Última capacitación</th>
                       <th style={{ width: '210px' }}>Próxima capacitación</th>
                       <th style={{ width: '200px', textAlign: 'center' }}>Accidentes y Siniestros</th>
@@ -1544,7 +1851,7 @@ export default function Operadores() {
                   <tbody>
                     {conductoresPaginadosKardex.length === 0 ? (
                       <tr>
-                        <td colSpan="17" className="empty-table-cell">
+                        <td colSpan="20" className="empty-table-cell">
                           {soloBajasKardex ? 'No se encontraron T6 dados de baja.' : 'No se encontraron T6 registrados.'}
                         </td>
                       </tr>
@@ -1574,12 +1881,50 @@ export default function Operadores() {
                             </span>
                           </td>
                           <td>
+                            <span style={{ padding: '0.4rem', display: 'inline-block', color: c.numero_empleado ? '#334155' : '#aaa', fontStyle: c.numero_empleado ? 'normal' : 'italic', fontWeight: c.numero_empleado ? 600 : 400 }}>
+                              {c.numero_empleado || 'Sin asignar'}
+                            </span>
+                          </td>
+                          <td>
+                            <span style={{ padding: '0.4rem', display: 'inline-block', color: c.fecha_contrato ? '#334155' : '#aaa', fontStyle: c.fecha_contrato ? 'normal' : 'italic', fontWeight: c.fecha_contrato ? 600 : 400 }}>
+                              {c.fecha_contrato ? formatFechaCorta(c.fecha_contrato) : 'Sin fecha'}
+                            </span>
+                          </td>
+                          <td className="text-center">
+                            <label
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '0.28rem 0.65rem',
+                                borderRadius: '9999px',
+                                fontSize: '0.75rem',
+                                fontWeight: '700',
+                                cursor: 'default',
+                                backgroundColor: c.validacion_rh_daf ? '#dcfce7' : '#f1f5f9',
+                                color: c.validacion_rh_daf ? '#166534' : '#64748b',
+                                border: `1px solid ${c.validacion_rh_daf ? '#86efac' : '#cbd5e1'}`,
+                                userSelect: 'none'
+                              }}
+                              title="Validación de contratación por RH / DAF"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={Boolean(c.validacion_rh_daf)}
+                                disabled
+                                readOnly
+                                style={{ width: '15px', height: '15px', accentColor: '#059669', cursor: 'default' }}
+                              />
+                              <span>{c.validacion_rh_daf ? 'Validado' : 'Pendiente'}</span>
+                            </label>
+                          </td>
+                          <td>
                             <div style={{ width: '100%', minWidth: '160px' }}>
                               <AppleDatePicker
                                 value={c.ultima_capacitacion || ''}
                                 disableFuture={true}
                                 onChange={(val) => {
-                                  autoSaveField(c.id, 'ultima_capacitacion', val);
+                                  openCapacitacionModal(c, val);
                                 }}
                               />
                             </div>
@@ -1698,14 +2043,17 @@ export default function Operadores() {
               </div>
             </div>
           </div>
+          )
         ) : activeTab === 'gestion_faltas' ? (
           <GestionFaltasOperadores conductores={conductores} onRefresh={fetchConductores} getAuthHeaders={getAuthHeaders} initialBusqueda={busquedaFaltas} />
         ) : activeTab === 'itinerario' ? (
           <ItinerarioAsistencias getAuthHeaders={getAuthHeaders} conductores={conductores} />
         ) : activeTab === 'info_general' ? (
-          <InfoGeneralOperador conductores={conductores} />
+          <InfoGeneralOperador conductores={conductores} initialConductorId={initialConductorId} />
         ) : activeTab === 'generacion_gafete' ? (
           <GeneracionGafete conductores={conductores} />
+        ) : activeTab === 'reporteria' ? (
+          <ReporteriaVigencias conductores={conductores} />
         ) : null}
       </main>
 
@@ -2005,31 +2353,111 @@ export default function Operadores() {
                   <label className="form-label">{tarjetonStatus?.es_baja ? 'Fecha de Reingreso' : 'Fecha de Ingreso'}</label>
                   <AppleDatePicker value={fechaIngreso} onChange={setFechaIngreso} disableFuture={true} />
                 </div>
+              </div>
+
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Documentación (Tarjetón y Licencia)</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Vigencia Licencia</label>
+                  <label className="form-label">Expedición de Tarjetón</label>
+                  <AppleDatePicker value={expedicionTarjeton} onChange={setExpedicionTarjeton} disableFuture={false} disablePast={false} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Vencimiento de Tarjetón</label>
+                  <AppleDatePicker value={vencimientoTarjeton} onChange={setVencimientoTarjeton} disableFuture={false} disablePast={false} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Número de Licencia</label>
+                  <input
+                    type="text"
+                    className="modal-input"
+                    style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }}
+                    value={numeroLicencia}
+                    onChange={handleNumeroLicenciaChange}
+                    placeholder="Ej. HGO-1048-2024"
+                    maxLength={50}
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Vencimiento de Licencia</label>
                   <AppleDatePicker value={vigenciaLicencia} onChange={setVigenciaLicencia} disableFuture={false} disablePast={false} />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.5rem' }}>
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Contratación y Validación (RH / DAF)</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.85rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 1 - Nombre</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }} value={ref1Nombre} onChange={e => handleRefNombreChange(e, setRef1Nombre)} placeholder="Ej. JUAN PÉREZ" />
+                  <label htmlFor="add-numero-empleado" className="form-label">Número de Empleado</label>
+                  <input
+                    id="add-numero-empleado"
+                    type="text"
+                    className="modal-input"
+                    style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }}
+                    value={numeroEmpleado}
+                    onChange={handleNumeroEmpleadoChange}
+                    placeholder="Ej. 001234"
+                    maxLength={50}
+                  />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 1 - Teléfono</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref1Telefono} onChange={e => handlePhoneChange(e, setRef1Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
+                  <label className="form-label">Fecha de Contrato</label>
+                  <AppleDatePicker value={fechaContrato} onChange={setFechaContrato} disableFuture={false} disablePast={false} />
                 </div>
               </div>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  padding: '0.75rem 1rem',
+                  borderRadius: '8px',
+                  border: `1.5px solid ${validacionRhDaf ? '#10b981' : '#d1d5db'}`,
+                  backgroundColor: validacionRhDaf ? '#ecfdf5' : '#f9fafb',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  marginBottom: '1rem',
+                  userSelect: 'none'
+                }}
+              >
+                <input
+                  id="add-validacion-rh-daf"
+                  type="checkbox"
+                  checked={validacionRhDaf}
+                  onChange={(e) => setValidacionRhDaf(e.target.checked)}
+                  style={{ width: '18px', height: '18px', accentColor: '#059669', cursor: 'pointer', flexShrink: 0 }}
+                />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: '700', fontSize: '0.9rem', color: validacionRhDaf ? '#065f46' : '#1f2937' }}>
+                    Validación de RH / DAF (Contratado)
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: validacionRhDaf ? '#047857' : '#6b7280', marginTop: '2px' }}>
+                    {validacionRhDaf
+                      ? 'Validado: el operador cuenta con confirmación de contratación por RH / DAF.'
+                      : 'Marca esta casilla si el operador ya está contratado y validado por RH / DAF.'}
+                  </div>
+                </div>
+                <span style={{
+                  fontSize: '0.72rem',
+                  fontWeight: '700',
+                  textTransform: 'uppercase',
+                  padding: '0.2rem 0.55rem',
+                  borderRadius: '9999px',
+                  backgroundColor: validacionRhDaf ? '#d1fae5' : '#e5e7eb',
+                  color: validacionRhDaf ? '#065f46' : '#4b5563',
+                  whiteSpace: 'nowrap'
+                }}>
+                  {validacionRhDaf ? 'Validado' : 'Pendiente'}
+                </span>
+              </label>
 
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Referencias Personales</h3>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 2 - Nombre</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }} value={ref2Nombre} onChange={e => handleRefNombreChange(e, setRef2Nombre)} placeholder="Ej. MARÍA LÓPEZ" />
+                  <label className="form-label">Referencia 1 - Teléfono</label>
+                  <input type="text" inputMode="numeric" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref1Telefono} onChange={e => handlePhoneChange(e, setRef1Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 2 - Teléfono</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref2Telefono} onChange={e => handlePhoneChange(e, setRef2Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
+                  <label className="form-label">Referencia 2 - Teléfono</label>
+                  <input type="text" inputMode="numeric" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref2Telefono} onChange={e => handlePhoneChange(e, setRef2Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
                 </div>
               </div>
 
@@ -2312,31 +2740,111 @@ export default function Operadores() {
                   <label className="form-label">Fecha de Ingreso</label>
                   <AppleDatePicker value={fechaIngreso} onChange={setFechaIngreso} disableFuture={true} />
                 </div>
+              </div>
+
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Documentación (Tarjetón y Licencia)</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Vigencia Licencia</label>
+                  <label className="form-label">Expedición de Tarjetón</label>
+                  <AppleDatePicker value={expedicionTarjeton} onChange={setExpedicionTarjeton} disableFuture={false} disablePast={false} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Vencimiento de Tarjetón</label>
+                  <AppleDatePicker value={vencimientoTarjeton} onChange={setVencimientoTarjeton} disableFuture={false} disablePast={false} />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Número de Licencia</label>
+                  <input
+                    type="text"
+                    className="modal-input"
+                    style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }}
+                    value={numeroLicencia}
+                    onChange={handleNumeroLicenciaChange}
+                    placeholder="Ej. HGO-1048-2024"
+                    maxLength={50}
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Vencimiento de Licencia</label>
                   <AppleDatePicker value={vigenciaLicencia} onChange={setVigenciaLicencia} disableFuture={false} disablePast={false} />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.5rem' }}>
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Contratación y Validación (RH / DAF)</h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '0.85rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 1 - Nombre</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }} value={ref1Nombre} onChange={e => handleRefNombreChange(e, setRef1Nombre)} placeholder="Ej. JUAN PÉREZ" />
+                  <label htmlFor="edit-numero-empleado" className="form-label">Número de Empleado</label>
+                  <input
+                    id="edit-numero-empleado"
+                    type="text"
+                    className="modal-input"
+                    style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }}
+                    value={numeroEmpleado}
+                    onChange={handleNumeroEmpleadoChange}
+                    placeholder="Ej. 001234"
+                    maxLength={50}
+                  />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 1 - Teléfono</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref1Telefono} onChange={e => handlePhoneChange(e, setRef1Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
+                  <label className="form-label">Fecha de Contrato</label>
+                  <AppleDatePicker value={fechaContrato} onChange={setFechaContrato} disableFuture={false} disablePast={false} />
                 </div>
               </div>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  padding: '0.75rem 1rem',
+                  borderRadius: '8px',
+                  border: `1.5px solid ${validacionRhDaf ? '#10b981' : '#d1d5db'}`,
+                  backgroundColor: validacionRhDaf ? '#ecfdf5' : '#f9fafb',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                  marginBottom: '1rem',
+                  userSelect: 'none'
+                }}
+              >
+                <input
+                  id="edit-validacion-rh-daf"
+                  type="checkbox"
+                  checked={validacionRhDaf}
+                  onChange={(e) => setValidacionRhDaf(e.target.checked)}
+                  style={{ width: '18px', height: '18px', accentColor: '#059669', cursor: 'pointer', flexShrink: 0 }}
+                />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: '700', fontSize: '0.9rem', color: validacionRhDaf ? '#065f46' : '#1f2937' }}>
+                    Validación de RH / DAF (Contratado)
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: validacionRhDaf ? '#047857' : '#6b7280', marginTop: '2px' }}>
+                    {validacionRhDaf
+                      ? 'Validado: el operador cuenta con confirmación de contratación por RH / DAF.'
+                      : 'Marca esta casilla si el operador ya está contratado y validado por RH / DAF.'}
+                  </div>
+                </div>
+                <span style={{
+                  fontSize: '0.72rem',
+                  fontWeight: '700',
+                  textTransform: 'uppercase',
+                  padding: '0.2rem 0.55rem',
+                  borderRadius: '9999px',
+                  backgroundColor: validacionRhDaf ? '#d1fae5' : '#e5e7eb',
+                  color: validacionRhDaf ? '#065f46' : '#4b5563',
+                  whiteSpace: 'nowrap'
+                }}>
+                  {validacionRhDaf ? 'Validado' : 'Pendiente'}
+                </span>
+              </label>
 
+              <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Referencias Personales</h3>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 2 - Nombre</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }} value={ref2Nombre} onChange={e => handleRefNombreChange(e, setRef2Nombre)} placeholder="Ej. MARÍA LÓPEZ" />
+                  <label className="form-label">Referencia 1 - Teléfono</label>
+                  <input type="text" inputMode="numeric" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref1Telefono} onChange={e => handlePhoneChange(e, setRef1Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Ref. 2 - Teléfono</label>
-                  <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref2Telefono} onChange={e => handlePhoneChange(e, setRef2Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
+                  <label className="form-label">Referencia 2 - Teléfono</label>
+                  <input type="text" inputMode="numeric" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={ref2Telefono} onChange={e => handlePhoneChange(e, setRef2Telefono)} placeholder="Ej. 5551234567" maxLength={10} />
                 </div>
               </div>
 
@@ -2392,9 +2900,26 @@ export default function Operadores() {
                     }}
                   >
                     <div>
+                      {detailsType === 'accidentes_siniestros' && (d.tipo_label || d.tipo || d.responsable || d.responsabilidad) && (
+                        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
+                          {(d.tipo_label || d.tipo) && (
+                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.1rem 0.5rem', borderRadius: '9999px', background: '#fce7f3', color: '#831843' }}>
+                              {d.tipo_label || d.tipo}
+                            </span>
+                          )}
+                          {(d.responsable && d.responsable !== 'Por definir') || (d.responsabilidad && String(d.responsabilidad).toUpperCase() !== 'PENDIENTE') ? (
+                            <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '0.1rem 0.5rem', borderRadius: '9999px', background: '#e0f2fe', color: '#075985' }}>
+                              Daños / Resp.: {
+                                (d.responsable && d.responsable !== 'Por definir' ? d.responsable : null) ||
+                                ({ CONDUCTOR: 'Conductor', TERCERO: 'Particular', CADA_QUIEN: 'Cada quien su daño', COMPARTIDA: 'Cada quien su daño' }[String(d.responsabilidad).toUpperCase()] || d.responsabilidad)
+                              }
+                            </span>
+                          ) : null}
+                        </div>
+                      )}
                       <strong style={{ display: 'block', color: '#333' }}>{d.motivo || `Registro de ${detailsType}`}</strong>
                       <span style={{ fontSize: '0.8rem', color: '#888' }}>
-                        {d.fecha ? new Date(d.fecha.includes('T') ? d.fecha : `${d.fecha}T00:00:00`).toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Fecha no disponible'}
+                        {d.fecha ? new Date(d.fecha.includes('T') ? d.fecha : `${d.fecha}T00:00:00`).toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric' }) : 'Fecha no disponible'}
                       </span>
                     </div>
                     <button
@@ -2442,9 +2967,70 @@ export default function Operadores() {
                 </button>
               ) : (
                 <form onSubmit={handleAddDetail}>
+                  {detailsType === 'accidentes_siniestros' && (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label">Fecha del siniestro</label>
+                          <AppleDatePicker
+                            value={newSiniestroFecha}
+                            onChange={setNewSiniestroFecha}
+                            disableFuture={true}
+                          />
+                        </div>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label">Daños / Responsable</label>
+                          <select
+                            className="modal-input"
+                            style={{ width: '100%', padding: '0.6rem' }}
+                            value={newSiniestroResponsabilidad}
+                            onChange={(e) => setNewSiniestroResponsabilidad(e.target.value)}
+                          >
+                            <option value="CONDUCTOR">Responsable (Conductor)</option>
+                            <option value="TERCERO">Particular (Tercero)</option>
+                            <option value="CADA_QUIEN">Cada quien su daño</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="form-group" style={{ marginBottom: '0.75rem' }}>
+                        <label className="form-label">Tipo de siniestro</label>
+                        <select
+                          className="modal-input"
+                          style={{ width: '100%', padding: '0.6rem' }}
+                          value={newSiniestroTipo}
+                          onChange={(e) => setNewSiniestroTipo(e.target.value)}
+                        >
+                          <option value="Corte de circulación">Corte de circulación</option>
+                          <option value="Alcance">Alcance</option>
+                          <option value="Roce lateral">Roce lateral</option>
+                          <option value="Choque">Choque</option>
+                          <option value="Accidente Vial">Accidente Vial</option>
+                          <option value="Atropellamiento">Atropellamiento</option>
+                          <option value="Percance Operativo">Percance Operativo</option>
+                          <option value="Otro">Otro (especificar)</option>
+                        </select>
+                      </div>
+
+                      {newSiniestroTipo === 'Otro' && (
+                        <div className="form-group" style={{ marginBottom: '0.75rem' }}>
+                          <label className="form-label">Especificar tipo</label>
+                          <input
+                            type="text"
+                            className="modal-input"
+                            style={{ width: '100%', padding: '0.6rem' }}
+                            value={newSiniestroTipoCustom}
+                            onChange={(e) => setNewSiniestroTipoCustom(e.target.value)}
+                            placeholder="Ej. Impacto contra objeto fijo..."
+                            required
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
                   <div className="form-group" style={{ marginBottom: '1rem' }}>
-                    <label className="form-label">Nuevo Motivo</label>
-                    <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={newDetailMotivo} onChange={(e) => setNewDetailMotivo(e.target.value.toUpperCase())} placeholder="Ej. Motivo del registro..." required />
+                    <label className="form-label">{detailsType === 'accidentes_siniestros' ? 'Descripción / Motivo' : 'Nuevo Motivo'}</label>
+                    <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={newDetailMotivo} onChange={(e) => setNewDetailMotivo(e.target.value.toUpperCase())} placeholder={detailsType === 'accidentes_siniestros' ? 'Ej. Detalle de hechos y daños...' : 'Ej. Motivo del registro...'} required />
                   </div>
                   <button type="submit" className="btn-save" style={{ width: '100%', padding: '0.75rem', opacity: savingDetail ? 0.7 : 1, cursor: savingDetail ? 'wait' : 'pointer' }} disabled={savingDetail}>
                     {savingDetail ? 'Guardando registro...' : 'Agregar Registro'}
@@ -2469,6 +3055,35 @@ export default function Operadores() {
         onSuccess={() => {
           setModalFaltasOpen(false);
           fetchConductores();
+        }}
+      />
+
+      <ModalCapacitacionesConductor
+        isOpen={capModalOpen}
+        onClose={() => setCapModalOpen(false)}
+        conductor={capModalConductor}
+        initialFecha={capModalInitialFecha}
+        getAuthHeaders={getAuthHeaders}
+        canEdit={canEdit}
+        onSaved={({ conductorId, capacitaciones_detalle, ultima_capacitacion }) => {
+          setConductores((prev) =>
+            prev.map((item) =>
+              item.id === conductorId
+                ? { ...item, capacitaciones_detalle, ultima_capacitacion }
+                : item
+            )
+          );
+          setCapModalConductor((prev) =>
+            prev?.id === conductorId
+              ? { ...prev, capacitaciones_detalle, ultima_capacitacion }
+              : prev
+          );
+          setSelectedKardexConductor((prev) =>
+            prev?.id === conductorId
+              ? { ...prev, capacitaciones_detalle, ultima_capacitacion }
+              : prev
+          );
+          fetchConductores(true);
         }}
       />
     </div>

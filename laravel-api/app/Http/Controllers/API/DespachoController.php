@@ -18,6 +18,12 @@ class DespachoController extends Controller
 {
     private static array $schemaMetaCache = [];
 
+    private const CACHE_KEY_CAMBIO_DIA = 'cambio_dia_operativo_ejecutado_';
+
+    private const ESTATUS_BLOQUEADOS_TALLER = ['mantenimiento', 'percance'];
+
+    private static bool $forzarCambioDia = false;
+
     private static function hasCol(string $table, string $column): bool
     {
         $key = "col_{$table}_{$column}";
@@ -1219,6 +1225,9 @@ class DespachoController extends Controller
         }
 
         $targetCols = array_flip(Schema::getColumnListing('informacion_operativa'));
+        $fechaHoyMx = Carbon::now('America/Mexico_City')->toDateString();
+        $histColsAct = Schema::hasTable('historial_operativo') ? array_flip(Schema::getColumnListing('historial_operativo')) : [];
+        $hasHistRelevoCols = isset($histColsAct['relevo_tarjeton']);
 
         foreach ($unidadesReq as $fila) {
             $ecoVal = trim((string) ($fila['ECONOMICO'] ?? ''));
@@ -1426,6 +1435,72 @@ class DespachoController extends Controller
                 $data['estatus'] = 'reserva';
             }
 
+            // Candado de seguridad para el módulo de RELEVOS:
+            // RELEVOS solo gestiona el relevo de conductor en unidades operativas.
+            // Bajo ninguna circunstancia debe revivir a 'operacion' una unidad que en BD está en mantenimiento, percance o reserva.
+            if ($origen === 'RELEVOS' && $prevInfo) {
+                $prevEstatusDb = strtolower(trim((string) ($prevInfo->estatus ?? 'reserva')));
+                if (in_array($prevEstatusDb, ['mantenimiento', 'percance', 'reserva'], true)) {
+                    $relevoConductorLimpio = $data['relevo_conductor'] ?? $relevoConductorNombre;
+                    $data['estatus'] = $prevEstatusDb;
+                    $data['relevo_tarjeton'] = '';
+                    $data['relevo_conductor'] = '';
+                    $data['relevo_hora'] = '';
+
+                    if (in_array($prevEstatusDb, ['mantenimiento', 'percance'], true) && !empty($relevoTarjetonVal)) {
+                        // Si la unidad fue reemplazada por otra unidad activa (ej. cambio 223 -> 202),
+                        // y el usuario asignó el relevo a la unidad saliente por tener la pantalla desactualizada,
+                        // reasignar automáticamente el relevo a la unidad de reemplazo que está en operación.
+                        $reemplazoActivo = DB::table('informacion_operativa')
+                            ->where(function ($q) use ($numeroEcoClean, $numeroEco) {
+                                $q->where('cambio_desde', $numeroEcoClean)
+                                  ->orWhere('cambio_desde', $numeroEco);
+                            })
+                            ->whereRaw("LOWER(estatus) = 'operacion'")
+                            ->first();
+
+                        if ($reemplazoActivo && empty($reemplazoActivo->relevo_tarjeton)) {
+                            DB::table('informacion_operativa')
+                                ->where('id', $reemplazoActivo->id)
+                                ->update([
+                                    'relevo_tarjeton' => $relevoTarjetonVal,
+                                    'relevo_conductor' => $relevoConductorLimpio,
+                                    'relevo_hora' => $relevoHoraVal,
+                                ]);
+                            if ($hasHistRelevoCols) {
+                                try {
+                                    $updHistRedir = array_intersect_key([
+                                        'relevo_tarjeton' => $relevoTarjetonVal,
+                                        'relevo_conductor' => $relevoConductorLimpio,
+                                        'relevo_hora' => $relevoHoraVal,
+                                        'updated_at' => now(),
+                                    ], $histColsAct);
+                                    DB::table('historial_operativo')
+                                        ->where('unidad_id', $reemplazoActivo->unidad_id)
+                                        ->where('fecha_historial', $fechaHoyMx)
+                                        ->where('momento', 'INICIO')
+                                        ->update($updHistRedir);
+                                } catch (\Throwable $th) {
+                                    \Log::warning('Error sincronizando relevo redirigido en historial_operativo: '.$th->getMessage());
+                                }
+                            }
+                            try {
+                                BitacoraHelper::registrarCambio(
+                                    $reemplazoActivo->unidad_id,
+                                    'RELEVOS_T6',
+                                    "RELEVO REDIRIGIDO AUTOMÁTICAMENTE DESDE ECO {$numeroEcoClean} ({$prevEstatusDb}) -> {$relevoConductorLimpio} ({$relevoTarjetonVal} {$relevoHoraVal})",
+                                    'operacion',
+                                    'operacion'
+                                );
+                            } catch (\Throwable $th) {
+                                \Log::warning('Error registrando bitácora de relevo redirigido: '.$th->getMessage());
+                            }
+                            \Log::info("Relevo redirigido de unidad en taller ECO {$numeroEcoClean} a unidad de reemplazo activa ID {$reemplazoActivo->unidad_id}.");
+                        }
+                    }
+                }
+            }
+
             if (strtolower($data['estatus']) === 'reserva') {
                 $data['ruta'] = '';
                 $data['numero_tarjeton'] = '';
@@ -1588,6 +1663,30 @@ class DespachoController extends Controller
                         ->where('id', $registroId)
                         ->update($updateFiltered);
                     $actualizados++;
+
+                    // Sincronizar relevo de inmediato en historial_operativo de hoy (snapshot INICIO)
+                    // para que el Itinerario y el Resumen de Asistencias nunca pierdan relevos capturados
+                    // después de las 04:00 AM aunque la unidad no se encierre antes de medianoche.
+                    if ($hasHistRelevoCols && strtolower((string) ($data['estatus'] ?? '')) === 'operacion') {
+                        try {
+                            $relTarjHist = trim((string) ($data['relevo_tarjeton'] ?? ''));
+                            $relCondHist = trim((string) ($data['relevo_conductor'] ?? ''));
+                            $relHoraHist = trim((string) ($data['relevo_hora'] ?? ''));
+                            $updHistRel = array_intersect_key([
+                                'relevo_tarjeton' => $relTarjHist !== '' ? $relTarjHist : null,
+                                'relevo_conductor' => $relCondHist !== '' ? $relCondHist : null,
+                                'relevo_hora' => $relHoraHist !== '' ? $relHoraHist : null,
+                                'updated_at' => now(),
+                            ], $histColsAct);
+                            DB::table('historial_operativo')
+                                ->where('unidad_id', $unidad->id)
+                                ->where('fecha_historial', $fechaHoyMx)
+                                ->where('momento', 'INICIO')
+                                ->update($updHistRel);
+                        } catch (\Throwable $th) {
+                            \Log::warning("Error sincronizando relevo en historial_operativo para ECO {$numeroEcoClean}: ".$th->getMessage());
+                        }
+                    }
                 } catch (\Throwable $e) {
                     \Log::error("Fallo individual de actualización en ID {$registroId}: ".$e->getMessage());
                     $errores[] = "Error al actualizar ECO {$numeroEcoClean}: ".$e->getMessage();
@@ -1623,7 +1722,10 @@ class DespachoController extends Controller
         try {
             if ($parcial) {
                 // El payload solo trae unidades modificadas: recalcular quién está en servicio con TODA la tabla,
-                // para no marcar como disponibles a los conductores de unidades que no se enviaron.
+                // para no marcar como disponibles a los conductores de unidades que no se enviaron
+                // ni dejar en servicio a conductores cuya asignación fue rechazada/limpiada.
+                $tarjetonesEnServicio = [];
+                $maniobristasEnServicio = [];
                 $registrosServicio = DB::table('informacion_operativa')
                     ->select('numero_tarjeton', 'relevo_tarjeton', 'tarjeton_maniobrista')
                     ->get();
@@ -2556,6 +2658,59 @@ class DespachoController extends Controller
         ], 200);
     }
 
+    private static function registrarCacheCambioDia(string $fecha, bool $permanente = false): void
+    {
+        try {
+            $clave = self::CACHE_KEY_CAMBIO_DIA.$fecha;
+            if ($permanente) {
+                Cache::forever($clave, true);
+            } else {
+                Cache::put($clave, true, 300);
+            }
+        } catch (\Throwable $e) {
+            \Log::warning('No se pudo escribir caché de cambio de día: '.$e->getMessage());
+        }
+    }
+
+    private static function diaOperativoYaInicializado(string $fecha): bool
+    {
+        return DB::table('informacion_operativa')
+            ->whereNotIn(DB::raw('LOWER(estatus)'), self::ESTATUS_BLOQUEADOS_TALLER)
+            ->whereNotNull('fecha_registro')
+            ->whereDate('fecha_registro', $fecha)
+            ->exists();
+    }
+
+    private static function adquirirCandadoCambioDia(string $fechaHoy): ?array
+    {
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', ['cambio_dia_operativo_'.$fechaHoy]);
+        }
+
+        if (! self::$forzarCambioDia && self::diaOperativoYaInicializado($fechaHoy)) {
+            DB::commit();
+            self::registrarCacheCambioDia($fechaHoy, true);
+            \Log::info("Cambio de día operativo para {$fechaHoy} ya fue aplicado por otra petición concurrente; omitiendo ejecución duplicada.");
+
+            return [
+                'status'  => 'ignored',
+                'message' => "El cambio de día para {$fechaHoy} ya fue aplicado previamente.",
+            ];
+        }
+
+        return null;
+    }
+
+    public static function ejecutarCambioDiaForzado(): array
+    {
+        self::$forzarCambioDia = true;
+        try {
+            return self::ejecutarCambioDiaAutomatico();
+        } finally {
+            self::$forzarCambioDia = false;
+        }
+    }
+
     /**
      * Verifica y asegura que el cambio de día operativo se ejecute oportunamente.
      */
@@ -2564,25 +2719,19 @@ class DespachoController extends Controller
         $nowMexico = Carbon::now('America/Mexico_City');
         $hoy = $nowMexico->toDateString();
 
-        if (Cache::has('cambio_dia_operativo_ejecutado_'.$hoy)) {
+        if (Cache::has(self::CACHE_KEY_CAMBIO_DIA.$hoy)) {
             return;
         }
 
         // Si ya existen unidades operativas/reserva inicializadas con la fecha de hoy,
         // el día operativo actual ya está activo (evita reinicios a mitad del día tras limpiar caché o hacer deploy).
-        $diaYaInicializado = DB::table('informacion_operativa')
-            ->whereNotIn(DB::raw('LOWER(estatus)'), ['mantenimiento', 'percance'])
-            ->whereNotNull('fecha_registro')
-            ->whereDate('fecha_registro', $hoy)
-            ->exists();
-
-        if ($diaYaInicializado) {
-            Cache::put('cambio_dia_operativo_ejecutado_'.$hoy, true, 300);
+        if (self::diaOperativoYaInicializado($hoy)) {
+            self::registrarCacheCambioDia($hoy, false);
             return;
         }
 
         $esDiaAnterior = DB::table('informacion_operativa')
-            ->whereNotIn(DB::raw('LOWER(estatus)'), ['mantenimiento', 'percance'])
+            ->whereNotIn(DB::raw('LOWER(estatus)'), self::ESTATUS_BLOQUEADOS_TALLER)
             ->whereNotNull('fecha_registro')
             ->whereDate('fecha_registro', '<', $hoy)
             ->exists();
@@ -2591,7 +2740,7 @@ class DespachoController extends Controller
             self::ejecutarCambioDiaAutomatico();
         } else {
             // El día de hoy ya está inicializado y vigente, cachear para evitar la consulta a la BD en cada petición
-            Cache::put('cambio_dia_operativo_ejecutado_'.$hoy, true, 300);
+            self::registrarCacheCambioDia($hoy, false);
         }
     }
 
@@ -2606,6 +2755,11 @@ class DespachoController extends Controller
 
         try {
             DB::beginTransaction();
+
+            $omitido = self::adquirirCandadoCambioDia($fechaHoy);
+            if ($omitido !== null) {
+                return $omitido;
+            }
 
             // 1. Identificar unidades bloqueadas en Mantenimiento o Percance (deben permanecer excluidas del reseteo)
             $unidadesBloqueadas = DB::table('informacion_operativa')
@@ -2625,7 +2779,108 @@ class DespachoController extends Controller
             }
 
             if ($sourceTable) {
+                // Respaldar en historial_operativo ($fechaAyer) todos los relevos y conductores vigentes
+                // antes de vaciar informacion_operativa para el nuevo día (evita perder asistencias de
+                // turnos vespertinos/nocturnos o unidades sin encierro registrado antes de medianoche).
+                // Se envuelve en DB::transaction (SAVEPOINT en PostgreSQL) para que un fallo aislado nunca
+                // aborte la transacción principal del cambio de día (evita SQLSTATE[25P02]).
+                try {
+                    DB::transaction(function () use ($fechaAyer) {
+                        if (!Schema::hasTable('historial_operativo')) {
+                            return;
+                        }
+                        $histColsRespaldo = array_flip(Schema::getColumnListing('historial_operativo'));
+                        $hasRelHistRespaldo = isset($histColsRespaldo['relevo_tarjeton']);
+                        $registrosSalientes = DB::table('informacion_operativa')->get();
+                        $respaldosCierre = [];
+
+                        foreach ($registrosSalientes as $regSaliente) {
+                            $tTit = trim((string) ($regSaliente->numero_tarjeton ?? ''));
+                            $nTit = trim((string) ($regSaliente->nombre_conductor ?? ''));
+                            $tRel = trim((string) ($regSaliente->relevo_tarjeton ?? ''));
+                            $nRel = trim((string) ($regSaliente->relevo_conductor ?? ''));
+                            $hRel = trim((string) ($regSaliente->relevo_hora ?? ''));
+
+                            if ($tTit === '' && $nTit === '' && $tRel === '' && $nRel === '') {
+                                continue;
+                            }
+
+                            $histAyer = DB::table('historial_operativo')
+                                ->where('unidad_id', $regSaliente->unidad_id)
+                                ->where('fecha_historial', $fechaAyer)
+                                ->orderByDesc('id')
+                                ->first();
+
+                            if ($histAyer) {
+                                $updAyer = [];
+                                if ($hasRelHistRespaldo && ($tRel !== '' || $nRel !== '')) {
+                                    if ($tRel !== '') $updAyer['relevo_tarjeton'] = $tRel;
+                                    if ($nRel !== '') $updAyer['relevo_conductor'] = $nRel;
+                                    if ($hRel !== '' && isset($histColsRespaldo['relevo_hora'])) {
+                                        $updAyer['relevo_hora'] = $hRel;
+                                    }
+                                }
+                                if (empty($histAyer->numero_tarjeton) && $tTit !== '') {
+                                    $updAyer['numero_tarjeton'] = $tTit;
+                                }
+                                if (empty($histAyer->nombre_conductor) && $nTit !== '') {
+                                    $updAyer['nombre_conductor'] = $nTit;
+                                }
+                                if (!empty($updAyer)) {
+                                    $updAyer['updated_at'] = now();
+                                    DB::table('historial_operativo')
+                                        ->where('id', $histAyer->id)
+                                        ->update(array_intersect_key($updAyer, $histColsRespaldo));
+                                }
+                            } else {
+                                $itemCierre = [
+                                    'fecha_historial' => $fechaAyer,
+                                    'momento' => 'CIERRE',
+                                    'unidad_id' => $regSaliente->unidad_id,
+                                    'ruta' => $regSaliente->ruta ?? null,
+                                    'numero_tarjeton' => $tTit !== '' ? $tTit : null,
+                                    'nombre_conductor' => $nTit !== '' ? $nTit : null,
+                                    'tipo' => $regSaliente->tipo ?? null,
+                                    'estatus' => $regSaliente->estatus ?? 'operacion',
+                                    'corridas' => $regSaliente->corridas ?? null,
+                                    'hora_salida_patio' => $regSaliente->hora_salida_patio ?? null,
+                                    'fecha_registro' => $fechaAyer,
+                                    'created_at' => now(),
+                                    'updated_at' => now(),
+                                ];
+                                if ($hasRelHistRespaldo) {
+                                    $itemCierre['relevo_tarjeton'] = $tRel !== '' ? $tRel : null;
+                                    $itemCierre['relevo_conductor'] = $nRel !== '' ? $nRel : null;
+                                    $itemCierre['relevo_hora'] = $hRel !== '' ? $hRel : null;
+                                }
+                                $respaldosCierre[] = array_intersect_key($itemCierre, $histColsRespaldo);
+                            }
+                        }
+
+                        if (!empty($respaldosCierre)) {
+                            foreach (array_chunk($respaldosCierre, 50) as $chunk) {
+                                DB::table('historial_operativo')->insert($chunk);
+                            }
+                        }
+                    });
+                } catch (\Throwable $eRespaldo) {
+                    \Log::warning('Error respaldando relevos del día anterior en cambio de día: '.$eRespaldo->getMessage());
+                }
+
                 $nuevosRegistros = DB::table($sourceTable)->get();
+
+                // Guardia crítica de seguridad: jamás vaciar informacion_operativa si la tabla origen
+                // devolvió 0 filas (previene pérdida de programación ante cualquier anomalía).
+                if ($nuevosRegistros->isEmpty()) {
+                    DB::rollBack();
+                    \Log::warning("Cambio de día abortado por seguridad: {$sourceTable} devolvió 0 registros; se preserva informacion_operativa intacta.");
+
+                    return [
+                        'status'  => 'ignored',
+                        'message' => "La tabla origen {$sourceTable} no devolvió registros; se preservó informacion_operativa.",
+                    ];
+                }
+
                 DB::table('informacion_operativa')->delete();
 
                 // Limpiar cualquier registro de encierro de hoy para garantizar que el nuevo día comience limpio
@@ -3084,7 +3339,7 @@ class DespachoController extends Controller
                     \Log::warning('No se pudieron trasladar los ciclos de mañana a hoy: '.$e->getMessage());
                 }
 
-                Cache::forever('cambio_dia_operativo_ejecutado_'.$fechaHoy, true);
+                self::registrarCacheCambioDia($fechaHoy, true);
 
                 \Log::info("Cambio de día operativo automático completado con éxito desde {$sourceTable}. Unidades en mantenimiento/percance preservadas.");
 
@@ -3163,7 +3418,7 @@ class DespachoController extends Controller
 
                 DB::commit();
 
-                Cache::forever('cambio_dia_operativo_ejecutado_'.$fechaHoy, true);
+                self::registrarCacheCambioDia($fechaHoy, true);
 
                 \Log::info('Cambio de día operativo automático completado preservando la programación activa de la flota (sin tabla mañana).');
 
@@ -3172,8 +3427,10 @@ class DespachoController extends Controller
                     'message' => 'Cambio de día aplicado preservando la programación operativa de la flota.',
                 ];
             }
-        } catch (\Exception $e) {
-            DB::rollBack();
+        } catch (\Throwable $e) {
+            if (DB::transactionLevel() > 0) {
+                DB::rollBack();
+            }
             \Log::error('Error en cambio de día operativo automático: '.$e->getMessage());
 
             return [
@@ -3211,7 +3468,7 @@ class DespachoController extends Controller
             ], 400);
         }
 
-        $resAuto = self::ejecutarCambioDiaAutomatico();
+        $resAuto = self::ejecutarCambioDiaForzado();
 
         // Si se configuraron ciclos para mañana, sincronizarlos para la fecha operativa actual al aplicar manualmente
         try {
@@ -3979,7 +4236,9 @@ class DespachoController extends Controller
                 'informacion_operativa.mantenimiento_tarjeton',
                 'informacion_operativa.mantenimiento_ruta',
                 'informacion_operativa.mantenimiento_corrida',
-                'informacion_operativa.mantenimiento_kilometraje'
+                'informacion_operativa.mantenimiento_kilometraje',
+                'informacion_operativa.cambio_desde',
+                'informacion_operativa.cambio_motivo'
             )
             ->orderBy(DB::raw('COALESCE(informacion_operativa.tipo, transportes.nombre)'))
             ->orderBy('unidades.numero_eco')
@@ -4109,6 +4368,10 @@ class DespachoController extends Controller
                 'turno_cumplido' => $isTurnoCumplido,
                 'ENCERRO_PROGRAMADO' => $isTurnoCumplido,
                 'encierro_programado' => $isTurnoCumplido,
+                'CAMBIO_DESDE' => $reg->cambio_desde,
+                'cambio_desde' => $reg->cambio_desde,
+                'CAMBIO_MOTIVO' => $reg->cambio_motivo,
+                'cambio_motivo' => $reg->cambio_motivo,
             ];
         });
 
@@ -4676,11 +4939,18 @@ class DespachoController extends Controller
             });
         }
 
-        $query->leftJoin('historial_operativo', function ($join) use ($fechaHoy) {
-            $join->on('unidades.id', '=', 'historial_operativo.unidad_id')
-                ->where('historial_operativo.fecha_historial', $fechaHoy)
-                ->where('historial_operativo.momento', 'INICIO');
-        });
+        $query->leftJoinSub(
+            DB::table('historial_operativo')
+                ->where('fecha_historial', $fechaHoy)
+                ->where('momento', 'INICIO')
+                ->selectRaw('DISTINCT ON (unidad_id) *')
+                ->orderBy('unidad_id')
+                ->orderByDesc('id'),
+            'historial_operativo',
+            'unidades.id',
+            '=',
+            'historial_operativo.unidad_id'
+        );
 
         $registros = $query
             ->select($columns)
@@ -5457,6 +5727,12 @@ class DespachoController extends Controller
                 }
 
                 // 3. Registrar snapshot en historial_operativo
+                // Si el encierro ocurre de madrugada (00:00-05:59) para una unidad que salió el turno anterior (>= 06:00),
+                // la asistencia/cierre pertenece a la jornada del día anterior ($fechaAyer), no al día siguiente.
+                $fechaHistorialEncierro = ($horaActual < '06:00' && $horaSalidaReal >= '06:00')
+                    ? $now->copy()->subDay()->toDateString()
+                    : $fechaHoy;
+
                 $insertAutoHistorial = [
                     'unidad_id' => $registroOperativo->unidad_id,
                     'ruta' => $registroOperativo->ruta,
@@ -5467,7 +5743,7 @@ class DespachoController extends Controller
                     'estatus' => 'reserva',
                     'motivo_estatus' => $motivoFinal,
                     'momento' => 'ENCIERRO',
-                    'fecha_historial' => $fechaHoy,
+                    'fecha_historial' => $fechaHistorialEncierro,
                     'fecha_registro' => now(),
                     'created_at' => now(),
                     'updated_at' => now(),
@@ -6058,23 +6334,46 @@ class DespachoController extends Controller
                     ->update(['hora_real_salida_patio' => null]);
 
                 // Registrar en historial_operativo que la unidad original fue desincorporada/encerrada por reemplazo
-                $horaEncierroSaliente = date('H:i:s');
-                DB::table('historial_operativo')->insert([
+                $horaEncierroSaliente = Carbon::now('America/Mexico_City')->format('H:i:s');
+                $histColsReemp = array_flip(Schema::getColumnListing('historial_operativo'));
+                $insertEncierroSaliente = [
                     'unidad_id' => $unidad->id,
                     'ruta' => $registroOperativo->ruta,
                     'numero_tarjeton' => $registroOperativo->numero_tarjeton,
                     'nombre_conductor' => $registroOperativo->nombre_conductor,
+                    'relevo_tarjeton' => $registroOperativo->relevo_tarjeton ?? null,
+                    'relevo_conductor' => $registroOperativo->relevo_conductor ?? null,
+                    'relevo_hora' => $registroOperativo->relevo_hora ?? null,
                     'corridas' => $registroOperativo->corridas,
                     'tipo' => $registroOperativo->tipo,
                     'estatus' => $nuevoEstatus,
                     'motivo_estatus' => 'DESINCORPORADA / REEMPLAZADA POR ECO '.$ecoReemplazo.($motivoEstatus ? ' - '.$motivoEstatus : ''),
                     'momento' => 'ENCIERRO',
                     'hora_encierro' => $horaEncierroSaliente,
-                    'fecha_historial' => date('Y-m-d'),
+                    'fecha_historial' => $fechaHoyMexReemplazo,
                     'fecha_registro' => now(),
                     'created_at' => now(),
                     'updated_at' => now(),
-                ]);
+                ];
+                DB::table('historial_operativo')->insert(array_intersect_key($insertEncierroSaliente, $histColsReemp));
+
+                // Replicar también en historial_operativo (INICIO) de la unidad de reemplazo si heredó relevo
+                if (!empty($registroOperativo->relevo_tarjeton) && isset($histColsReemp['relevo_tarjeton'])) {
+                    try {
+                        DB::table('historial_operativo')
+                            ->where('unidad_id', $unidadReemplazo->id)
+                            ->where('fecha_historial', $fechaHoyMexReemplazo)
+                            ->where('momento', 'INICIO')
+                            ->update([
+                                'relevo_tarjeton' => $registroOperativo->relevo_tarjeton,
+                                'relevo_conductor' => $registroOperativo->relevo_conductor ?? null,
+                                'relevo_hora' => $registroOperativo->relevo_hora ?? null,
+                                'updated_at' => now(),
+                            ]);
+                    } catch (\Throwable $th) {
+                        \Log::warning('Error replicando relevo en historial de unidad de reemplazo: '.$th->getMessage());
+                    }
+                }
 
                 BitacoraHelper::registrarCambio(
                     $unidadReemplazo->id,
@@ -6092,23 +6391,28 @@ class DespachoController extends Controller
 
         $horaEncierro = null;
         if (! $cambioUnidadActivo && ($nuevoEstatus === 'reserva' || $nuevoEstatus === 'mantenimiento' || $nuevoEstatus === 'percance') && ! empty($registroOperativo->hora_real_salida_patio)) {
-            $horaEncierro = date('H:i:s');
-            DB::table('historial_operativo')->insert([
+            $horaEncierro = Carbon::now('America/Mexico_City')->format('H:i:s');
+            $histColsDesinc = array_flip(Schema::getColumnListing('historial_operativo'));
+            $insertDesinc = [
                 'unidad_id' => $unidad->id,
                 'ruta' => $registroOperativo->ruta,
                 'numero_tarjeton' => $registroOperativo->numero_tarjeton,
                 'nombre_conductor' => $registroOperativo->nombre_conductor,
+                'relevo_tarjeton' => $registroOperativo->relevo_tarjeton ?? null,
+                'relevo_conductor' => $registroOperativo->relevo_conductor ?? null,
+                'relevo_hora' => $registroOperativo->relevo_hora ?? null,
                 'corridas' => $registroOperativo->corridas,
                 'tipo' => $registroOperativo->tipo,
                 'estatus' => $nuevoEstatus,
                 'motivo_estatus' => $motivoEstatus,
                 'momento' => 'ENCIERRO',
                 'hora_encierro' => $horaEncierro,
-                'fecha_historial' => date('Y-m-d'),
+                'fecha_historial' => Carbon::now('America/Mexico_City')->toDateString(),
                 'fecha_registro' => now(),
                 'created_at' => now(),
                 'updated_at' => now(),
-            ]);
+            ];
+            DB::table('historial_operativo')->insert(array_intersect_key($insertDesinc, $histColsDesinc));
 
             // Limpiamos hora_real_salida_patio en informacion_operativa para que no figure despachada activa
             DB::table('informacion_operativa')
@@ -6294,7 +6598,9 @@ class DespachoController extends Controller
                 'informacion_operativa.mantenimiento_tarjeton',
                 'informacion_operativa.mantenimiento_ruta',
                 'informacion_operativa.mantenimiento_corrida',
-                'informacion_operativa.mantenimiento_kilometraje'
+                'informacion_operativa.mantenimiento_kilometraje',
+                'informacion_operativa.cambio_desde',
+                'informacion_operativa.cambio_motivo'
             )
             ->orderByRaw('COALESCE(informacion_operativa.fecha_folio_mantenimiento, informacion_operativa.fecha_registro) DESC')
             ->orderBy('informacion_operativa.id', 'DESC')
