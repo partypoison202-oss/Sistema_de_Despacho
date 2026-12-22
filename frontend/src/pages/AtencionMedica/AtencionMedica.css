@@ -1,0 +1,1302 @@
+/* ═══════════════════════════════════════════════════════════════════
+   MÓDULO DE ATENCIÓN MÉDICA — ACOTMA
+   Diseño clínico Maestro-Detalle con paleta Teal / Esmeralda.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.med-page {
+  min-height: 100vh;
+  background: #f0f5f5;
+  display: flex;
+  flex-direction: column;
+}
+
+.med-shell {
+  width: 100%;
+  padding: 1.15rem 1.65rem 2.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  box-sizing: border-box;
+  flex: 1;
+}
+
+/* ── Barra superior clínica ── */
+.med-topbar {
+  background: #ffffff;
+  border: 1px solid #d9e6e5;
+  border-radius: 16px;
+  padding: 0.9rem 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  box-shadow: 0 4px 14px -10px rgba(15, 118, 110, 0.22);
+}
+
+.med-topbar__brand {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.med-topbar__pulse {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0f766e 0%, #14b8a6 100%);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.med-topbar__title {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.015em;
+}
+
+.med-topbar__sub {
+  margin: 0.1rem 0 0;
+  font-size: 0.79rem;
+  color: #64748b;
+}
+
+.med-topbar__right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.med-filter-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: #f1f5f9;
+  padding: 0.25rem;
+  border-radius: 12px;
+}
+
+.med-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.4rem 0.75rem;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.med-pill span {
+  background: rgba(15, 23, 42, 0.08);
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+}
+
+.med-pill.active {
+  background: #ffffff;
+  color: #0f766e;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.med-pill--ok.active {
+  color: #047857;
+}
+
+.med-pill--warn.active {
+  color: #be123c;
+}
+
+.med-btn-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: #0f766e;
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 0.56rem 1rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.25);
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.med-btn-add:hover {
+  background: #0d5e58;
+  transform: translateY(-1px);
+}
+
+.med-error {
+  background: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #9f1239;
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+/* ── Workspace Maestro-Detalle ── */
+.med-workspace {
+  display: grid;
+  grid-template-columns: minmax(300px, 370px) minmax(0, 1fr);
+  gap: 1rem;
+  flex: 1;
+  min-height: 540px;
+}
+
+/* ── Directorio Izquierdo ── */
+.med-directory {
+  background: #ffffff;
+  border: 1px solid #d9e6e5;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: calc(100vh - 210px);
+}
+
+.med-directory__search {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.75rem 0.9rem;
+  border-bottom: 1px solid #e2e8f0;
+  color: #64748b;
+  background: #f8fafc;
+}
+
+.med-directory__search input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-size: 0.83rem;
+  color: #0f172a;
+  outline: none;
+}
+
+.med-directory__list {
+  padding: 0.6rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  flex: 1;
+}
+
+.med-directory__empty {
+  padding: 2rem 1rem;
+  text-align: center;
+  font-size: 0.84rem;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+.med-patient-card {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.72rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.med-patient-card:hover {
+  background: #f4fafa;
+  border-color: #cce3e1;
+}
+
+.med-patient-card.selected {
+  background: #f0fdfa;
+  border-color: #0f766e;
+  box-shadow: 0 3px 10px -6px rgba(15, 118, 110, 0.35);
+}
+
+.med-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.med-avatar.ok {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.med-avatar.warn {
+  background: #ffe4e6;
+  color: #be123c;
+}
+
+.med-avatar--lg {
+  width: 48px;
+  height: 48px;
+  font-size: 1rem;
+  border-radius: 14px;
+}
+
+.med-patient-card__info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.med-patient-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.med-tarjeton {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #0f766e;
+  letter-spacing: 0.02em;
+}
+
+.med-status-dot {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+}
+
+.med-status-dot.ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.med-status-dot.warn {
+  background: #ffe4e6;
+  color: #9f1239;
+}
+
+.med-patient-card__name {
+  font-size: 0.87rem;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.med-patient-card__hint {
+  font-size: 0.75rem;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.med-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-top: 0.15rem;
+}
+
+.med-tag {
+  font-size: 0.67rem;
+  font-weight: 700;
+  padding: 0.12rem 0.48rem;
+  border-radius: 6px;
+}
+
+.med-tag--periodica {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.med-tag--anual {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.med-tag--vehiculo {
+  background: #ffe4e6;
+  color: #9f1239;
+}
+
+.med-vehiculos-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.med-vehiculo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.46rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.81rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.med-vehiculo-chip:hover {
+  border-color: #94a3b8;
+}
+
+.med-vehiculo-chip.restricted {
+  background: #ffe4e6;
+  border-color: #e11d48;
+  color: #9f1239;
+}
+
+/* ── Dictámenes / Valoraciones periódicas ── */
+.med-dictamen-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.med-dictamen-card {
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #f8fafc;
+  padding: 0.65rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  transition: all 0.15s ease;
+}
+
+.med-dictamen-card.active.periodica {
+  background: #f0f9ff;
+  border-color: #0284c7;
+}
+
+.med-dictamen-card.active.anual {
+  background: #fffbeb;
+  border-color: #d97706;
+}
+
+.med-dictamen-toggle {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.med-dictamen-toggle strong {
+  display: block;
+  font-size: 0.82rem;
+  color: #0f172a;
+}
+
+.med-dictamen-toggle span:not(.med-dictamen-check) {
+  display: block;
+  font-size: 0.74rem;
+  color: #64748b;
+  margin-top: 0.08rem;
+}
+
+.med-dictamen-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1.5px solid #94a3b8;
+  background: #ffffff;
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
+}
+
+.med-dictamen-card.active.periodica .med-dictamen-check {
+  background: #0284c7;
+  border-color: #0284c7;
+}
+
+.med-dictamen-card.active.anual .med-dictamen-check {
+  background: #d97706;
+  border-color: #d97706;
+}
+
+.med-dictamen-date {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed rgba(100, 116, 139, 0.25);
+}
+
+.med-dictamen-date span {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.med-dictamen-date input[type='date'] {
+  padding: 0.35rem 0.6rem;
+  font-size: 0.78rem;
+  border-radius: 8px;
+}
+
+@media (max-width: 720px) {
+  .med-dictamen-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Panel Derecho: Expediente Clínico ── */
+.med-detail {
+  background: #ffffff;
+  border: 1px solid #d9e6e5;
+  border-radius: 16px;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.med-detail__placeholder {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 3rem 1.5rem;
+  color: #64748b;
+}
+
+.med-detail__placeholder-icon {
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  background: #f0fdfa;
+  color: #0f766e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 1rem;
+}
+
+.med-detail__placeholder h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.med-detail__placeholder p {
+  margin: 0.45rem 0 0;
+  max-width: 420px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.med-record {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  height: 100%;
+}
+
+.med-record__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.med-record__identity {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.med-record__name {
+  margin: 0.1rem 0 0;
+  font-size: 1.22rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.med-btn-remove {
+  background: transparent;
+  border: 1px solid #fecdd3;
+  color: #be123c;
+  border-radius: 9px;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.med-btn-remove:hover:not(:disabled) {
+  background: #fff1f2;
+}
+
+.med-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.med-block__label {
+  font-size: 0.77rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
+}
+
+.med-block input,
+.med-block select,
+.med-block textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 0.7rem 0.85rem;
+  font-size: 0.87rem;
+  color: #0f172a;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.med-block input:focus,
+.med-block select:focus,
+.med-block textarea:focus {
+  background: #ffffff;
+  border-color: #0f766e;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+}
+
+.med-record__form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* ── Monitoreo y Avance del Paciente ── */
+.med-monitoring {
+  margin-top: 0.5rem;
+  padding-top: 1.15rem;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.med-monitoring__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.med-monitoring__head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.med-monitoring__head span {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #0f766e;
+  background: #f0fdfa;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+}
+
+.med-monitoring__form {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 0.95rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.med-monitoring__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.med-monitoring__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.med-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.med-timeline__empty {
+  text-align: center;
+  padding: 1.5rem 1rem;
+  font-size: 0.84rem;
+  color: #64748b;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+}
+
+.med-timeline__item {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #0d9488;
+  border-radius: 12px;
+  padding: 0.8rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.med-timeline__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.med-timeline__badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.med-timeline__date {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.med-timeline__del {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.med-timeline__del:hover {
+  color: #be123c;
+}
+
+.med-timeline__note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #1e293b;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.med-timeline__author {
+  font-size: 0.72rem;
+  color: #64748b;
+}
+
+@media (max-width: 720px) {
+  .med-monitoring__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Pestañas de vistas y Agenda de Citas ── */
+.med-view-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: #e6f0ef;
+  padding: 0.25rem;
+  border-radius: 12px;
+}
+
+.med-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: none;
+  background: transparent;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.42rem 0.85rem;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.med-view-tab span {
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+}
+
+.med-view-tab.active {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.med-view-tab.active span {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.med-record__actions-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.med-btn-ghost-teal {
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #0f766e;
+  border-radius: 9px;
+  padding: 0.45rem 0.85rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.med-btn-ghost-teal:hover {
+  background: #ccfbf1;
+}
+
+.med-citas-view {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.med-patient-tabs {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.25rem;
+  background: #f1f5f9;
+  padding: 0.25rem;
+  border-radius: 12px;
+}
+
+.med-citas-patient-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 0.9rem 1.1rem;
+}
+
+.med-citas-patient-bar h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.med-citas-patient-bar p {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.med-citas-toolbar {
+  background: #ffffff;
+  border: 1px solid #d9e6e5;
+  border-radius: 16px;
+  padding: 1rem 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.med-citas-toolbar h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.med-citas-toolbar p {
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.med-citas-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.med-citas-filter select {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 0.48rem 0.8rem;
+  font-size: 0.83rem;
+  color: #0f172a;
+  outline: none;
+  min-width: 240px;
+}
+
+.med-citas-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.med-citas-panel {
+  background: #ffffff;
+  border: 1px solid #d9e6e5;
+  border-radius: 16px;
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.med-citas-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.med-citas-panel__head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.med-citas-count {
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 0.18rem 0.6rem;
+  border-radius: 999px;
+}
+
+.med-citas-count.future {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.med-citas-count.past {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.med-citas-empty {
+  text-align: center;
+  padding: 2rem 1rem;
+  font-size: 0.84rem;
+  color: #64748b;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 12px;
+}
+
+.med-citas-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.med-cita-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.med-cita-card.future {
+  border-left: 4px solid #0f766e;
+}
+
+.med-cita-card.past {
+  border-left: 4px solid #94a3b8;
+  background: #f8fafc;
+}
+
+.med-cita-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.med-cita-card__when {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: #0f172a;
+}
+
+.med-cita-card__when span {
+  background: #f1f5f9;
+  color: #475569;
+  padding: 0.12rem 0.48rem;
+  border-radius: 6px;
+  font-size: 0.73rem;
+  font-weight: 700;
+}
+
+.med-cita-card__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.med-cita-card__controls select {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #334155;
+  background: #ffffff;
+}
+
+.med-cita-card__patient {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.86rem;
+  color: #0f172a;
+}
+
+.med-cita-card__motivo {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.med-cita-card__notas {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+@media (max-width: 900px) {
+  .med-citas-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.med-status-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.med-status-switch__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.62rem 1rem;
+  border-radius: 11px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.med-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.45;
+}
+
+.med-status-switch__btn.active .med-dot {
+  opacity: 1;
+}
+
+.med-status-switch__btn.active.ok {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #166534;
+}
+
+.med-status-switch__btn.active.warn {
+  background: #ffe4e6;
+  border-color: #e11d48;
+  color: #9f1239;
+}
+
+.med-obs-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #0f766e;
+  border-radius: 12px;
+  padding: 0.95rem 1.1rem;
+}
+
+.med-obs-card__head {
+  font-size: 0.75rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #0f766e;
+  margin-bottom: 0.4rem;
+}
+
+.med-obs-card__body {
+  margin: 0;
+  font-size: 0.87rem;
+  color: #1e293b;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.med-record__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.75rem;
+  border-top: 1px solid #e2e8f0;
+  margin-top: auto;
+}
+
+.med-btn-save {
+  background: #0f766e;
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 0.62rem 1.25rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.med-btn-save:hover:not(:disabled) {
+  background: #0d5e58;
+}
+
+.med-btn-save:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.med-btn-ghost {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 0.58rem 1.05rem;
+  font-size: 0.83rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* ── Modal Agregar Paciente ── */
+.med-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.med-modal {
+  background: #ffffff;
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  border-radius: 18px;
+  border: 1px solid #d9e6e5;
+  box-shadow: 0 24px 55px -12px rgba(15, 23, 42, 0.42);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.med-modal__header {
+  background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+  padding: 1rem 1.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #ffffff;
+}
+
+.med-modal__header h3 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.med-modal__header p {
+  margin: 0.15rem 0 0;
+  font-size: 0.78rem;
+  color: #ccfbf1;
+}
+
+.med-modal__close {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.med-modal__body {
+  padding: 1.2rem 1.35rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+}
+
+.med-picker-list {
+  max-height: 190px;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+}
+
+.med-picker-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0.85rem;
+  border: none;
+  border-bottom: 1px solid #f1f5f9;
+  background: #ffffff;
+  font-size: 0.83rem;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+}
+
+.med-picker-item:hover {
+  background: #f0fdfa;
+}
+
+.med-picker-item strong {
+  color: #0f766e;
+}
+
+.med-picker-empty {
+  padding: 1rem;
+  text-align: center;
+  font-size: 0.82rem;
+  color: #64748b;
+}
+
+.med-selected-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  border-radius: 11px;
+  padding: 0.65rem 0.9rem;
+  font-size: 0.85rem;
+}
+
+.med-selected-chip button {
+  background: transparent;
+  border: none;
+  color: #0f766e;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.med-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+@media (max-width: 900px) {
+  .med-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .med-directory {
+    max-height: 340px;
+  }
+}

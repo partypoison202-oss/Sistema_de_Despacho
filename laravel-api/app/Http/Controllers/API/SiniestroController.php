@@ -21,24 +21,17 @@ class SiniestroController extends Controller
         'ACCIDENTE',
         'CHOQUE',
         'ATROPELLADO',
-        'CODIGO_ROJO',
-        'CODIGO_AMBAR',
-        'CODIGO_NARANJA',
     ];
 
     private const TIPOS_PERMITIDOS_REGISTRO = [
         'ACCIDENTE',
         'CHOQUE',
         'ATROPELLADO',
-        'CODIGO_ROJO',
-        'CODIGO_AMBAR',
-        'CODIGO_NARANJA',
         'PERCANCE',
         'OTRO',
     ];
 
     private const TIPOS_VIALES = ['ACCIDENTE', 'CHOQUE', 'ATROPELLADO'];
-    private const TIPOS_CRITICOS = ['CODIGO_ROJO', 'CODIGO_AMBAR', 'CODIGO_NARANJA'];
 
     private const ESTATUS_SEGUIMIENTO_VALIDOS = [
         'ABIERTO',
@@ -51,7 +44,6 @@ class SiniestroController extends Controller
         'PENDIENTE',
         'CONDUCTOR',
         'TERCERO',
-        'CADA_QUIEN',
         'COMPARTIDA',
         'NO_APLICA',
     ];
@@ -214,13 +206,16 @@ class SiniestroController extends Controller
 
             $rutas = [];
             if (Schema::hasTable('rutas')) {
-                $rutas = DB::table('rutas')
-                    ->select('id', 'nombre')
-                    ->orderBy('nombre')
-                    ->pluck('nombre')
-                    ->filter()
-                    ->values()
-                    ->all();
+                $colRuta = Schema::hasColumn('rutas', 'ruta') ? 'ruta' : (Schema::hasColumn('rutas', 'nombre') ? 'nombre' : null);
+                if ($colRuta) {
+                    $rutas = DB::table('rutas')
+                        ->select('id', $colRuta)
+                        ->orderBy($colRuta)
+                        ->pluck($colRuta)
+                        ->filter()
+                        ->values()
+                        ->all();
+                }
             }
 
             return response()->json([
@@ -287,6 +282,7 @@ class SiniestroController extends Controller
                         'conductores.apellidos as conductor_apellidos_db',
                         'conductores.accidentes_siniestros as conductor_total_siniestros'
                     )
+                    ->whereNotIn('siniestros.tipo_evento', ['CODIGO_ROJO', 'CODIGO_AMBAR', 'CODIGO_NARANJA'])
                     ->orderBy('siniestros.fecha_evento', 'desc')
                     ->orderBy('siniestros.id', 'desc');
 
@@ -503,9 +499,9 @@ class SiniestroController extends Controller
                         'origen' => 'OPERACION',
                         'origen_label' => 'Mesa de Control',
                         'editable' => false,
-                        'tipo_evento' => 'PERCANCE',
-                        'tipo_label' => 'Percance Operativo',
-                        'categoria' => 'PERCANCE',
+                        'tipo_evento' => 'CHOQUE',
+                        'tipo_label' => 'Percance',
+                        'categoria' => 'VIAL',
                         'estatus_seguimiento' => null,
                         'responsabilidad' => null,
                         'fecha' => $fechaStr,
@@ -582,9 +578,9 @@ class SiniestroController extends Controller
                         'origen' => 'OPERACION',
                         'origen_label' => 'Operación Actual (En Percance)',
                         'editable' => false,
-                        'tipo_evento' => 'PERCANCE',
-                        'tipo_label' => 'Percance Operativo',
-                        'categoria' => 'PERCANCE',
+                        'tipo_evento' => 'CHOQUE',
+                        'tipo_label' => 'Percance',
+                        'categoria' => 'VIAL',
                         'estatus_seguimiento' => null,
                         'responsabilidad' => null,
                         'activo_en_percance' => true,
@@ -666,9 +662,9 @@ class SiniestroController extends Controller
                         'origen' => 'OPERACION',
                         'origen_label' => 'Despacho / Historial',
                         'editable' => false,
-                        'tipo_evento' => 'PERCANCE',
-                        'tipo_label' => 'Percance Operativo',
-                        'categoria' => 'PERCANCE',
+                        'tipo_evento' => 'CHOQUE',
+                        'tipo_label' => 'Percance',
+                        'categoria' => 'VIAL',
                         'estatus_seguimiento' => null,
                         'responsabilidad' => null,
                         'fecha' => $fechaStr,
@@ -705,8 +701,21 @@ class SiniestroController extends Controller
                 return strcmp((string) ($b['timestamp'] ?? ''), (string) ($a['timestamp'] ?? ''));
             });
 
+            $totalGeneral = count($eventos);
+            $seriesGlobal = $this->construirSeries($eventos);
+
+            $tipoFiltro = strtoupper(trim((string) $request->input('tipo', '')));
+            if ($tipoFiltro !== '') {
+                $eventos = array_values(array_filter($eventos, function ($ev) use ($tipoFiltro) {
+                    return strtoupper((string) ($ev['tipo_evento'] ?? '')) === $tipoFiltro;
+                }));
+            }
+
             $resumen = $this->construirResumen($eventos);
             $series = $this->construirSeries($eventos);
+            // Las tarjetas por tipo siempre muestran el desglose completo del periodo
+            $series['por_tipo'] = $seriesGlobal['por_tipo'] ?? $series['por_tipo'] ?? [];
+            $resumen['total_general'] = $totalGeneral;
 
             return response()->json([
                 'eventos' => $eventos,
@@ -743,7 +752,7 @@ class SiniestroController extends Controller
                 'conductor_id' => 'nullable|integer',
                 'conductor_tarjeton' => 'nullable|string|max:50',
                 'conductor_nombre' => 'nullable|string|max:200',
-                'ubicacion' => 'required|string|max:255',
+                'ubicacion' => 'nullable|string|max:255',
                 'estacion_hecho' => 'nullable|string|max:150',
                 'ubicacion_gps' => 'nullable|string|max:150',
                 'descripcion_hechos' => 'required|string|min:5',
@@ -817,7 +826,7 @@ class SiniestroController extends Controller
                 'conductor_id' => $conductorId,
                 'conductor_tarjeton' => $conductorTarjeton,
                 'conductor_nombre' => $conductorNombre,
-                'ubicacion' => trim((string) $validated['ubicacion']),
+                'ubicacion' => !empty($validated['ubicacion']) ? trim((string) $validated['ubicacion']) : null,
                 'estacion_hecho' => trim((string) ($validated['estacion_hecho'] ?? '')) ?: null,
                 'ubicacion_gps' => trim((string) ($validated['ubicacion_gps'] ?? '')) ?: null,
                 'descripcion_hechos' => trim((string) $validated['descripcion_hechos']),
@@ -942,7 +951,7 @@ class SiniestroController extends Controller
                 'conductor_id' => 'nullable|integer',
                 'conductor_tarjeton' => 'nullable|string|max:50',
                 'conductor_nombre' => 'nullable|string|max:200',
-                'ubicacion' => 'sometimes|required|string|max:255',
+                'ubicacion' => 'sometimes|nullable|string|max:255',
                 'estacion_hecho' => 'nullable|string|max:150',
                 'ubicacion_gps' => 'nullable|string|max:150',
                 'descripcion_hechos' => 'sometimes|required|string|min:5',
@@ -1011,7 +1020,7 @@ class SiniestroController extends Controller
                 'conductor_id' => $nuevoConductorId,
                 'conductor_tarjeton' => $conductorTarjeton,
                 'conductor_nombre' => $conductorNombre,
-                'ubicacion' => $request->has('ubicacion') ? trim((string) $validated['ubicacion']) : $existente->ubicacion,
+                'ubicacion' => $request->has('ubicacion') ? (!empty($validated['ubicacion']) ? trim((string) $validated['ubicacion']) : null) : $existente->ubicacion,
                 'estacion_hecho' => $request->has('estacion_hecho') ? (trim((string) ($validated['estacion_hecho'] ?? '')) ?: null) : $existente->estacion_hecho,
                 'ubicacion_gps' => $request->has('ubicacion_gps') ? (trim((string) ($validated['ubicacion_gps'] ?? '')) ?: null) : $existente->ubicacion_gps,
                 'descripcion_hechos' => $request->has('descripcion_hechos') ? trim((string) $validated['descripcion_hechos']) : $existente->descripcion_hechos,
@@ -1284,6 +1293,7 @@ class SiniestroController extends Controller
                             $q->orWhereIn('siniestros.conductor_tarjeton', $tarjetonesCandidatos);
                         }
                     })
+                    ->whereNotIn('siniestros.tipo_evento', ['CODIGO_ROJO', 'CODIGO_AMBAR', 'CODIGO_NARANJA'])
                     ->orderBy('siniestros.fecha_evento', 'desc')
                     ->orderBy('siniestros.id', 'desc')
                     ->get();
@@ -1496,6 +1506,9 @@ class SiniestroController extends Controller
     private function formatearSiniestroRegistrado(object $s, $fotosCol, $seguimientosCol): array
     {
         $tipo = strtoupper(trim((string) ($s->tipo_evento ?? 'ACCIDENTE')));
+        if ($tipo === 'PERCANCE') {
+            $tipo = 'CHOQUE';
+        }
         $fechaStr = $this->extraerFecha($s->fecha_evento ?? $s->created_at ?? null);
         $horaStr = $this->normalizarHora($s->hora_evento ?? null, $s->created_at ?? null);
 
@@ -1684,25 +1697,16 @@ class SiniestroController extends Controller
 
     private function clasificarCategoria(string $tipo): string
     {
-        if (in_array($tipo, self::TIPOS_CRITICOS, true)) {
-            return 'CODIGO_CRITICO';
-        }
-        if (in_array($tipo, self::TIPOS_VIALES, true)) {
-            return 'VIAL';
-        }
-        return 'PERCANCE';
+        return 'VIAL';
     }
 
     private function etiquetaTipo(string $tipo): string
     {
         $map = [
             'ACCIDENTE' => 'Accidente',
-            'CHOQUE' => 'Choque',
+            'CHOQUE' => 'Percance',
             'ATROPELLADO' => 'Atropellado',
-            'CODIGO_ROJO' => 'Código Rojo',
-            'CODIGO_AMBAR' => 'Código Ámbar',
-            'CODIGO_NARANJA' => 'Código Naranja',
-            'PERCANCE' => 'Percance Operativo',
+            'PERCANCE' => 'Percance',
             'DESINCORPORACION' => 'Desincorporación',
             'OTRO' => 'Otro Siniestro',
         ];

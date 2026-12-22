@@ -15,6 +15,7 @@ import {
 } from 'recharts';
 import Header from '../../components/Header/Header';
 import API_BASE from '../../config/api';
+import ModalRegistroSiniestro from './ModalRegistroSiniestro';
 import './Siniestros.css';
 
 const OPCIONES_RANGO = [
@@ -28,7 +29,7 @@ const OPCIONES_RANGO = [
 
 const TARJETAS_TIPO = [
   { key: 'ACCIDENTE', label: 'Accidentes', accent: '#2563eb' },
-  { key: 'CHOQUE', label: 'Choques', accent: '#ea580c' },
+  { key: 'CHOQUE', label: 'Percances', accent: '#ea580c' },
   { key: 'ATROPELLADO', label: 'Atropellamientos', accent: '#b91c1c' },
 ];
 
@@ -36,21 +37,13 @@ const COLORES_DONA = {
   ACCIDENTE: '#2563eb',
   CHOQUE: '#ea580c',
   ATROPELLADO: '#b91c1c',
-  PERCANCE: '#601a2a',
-  CODIGO_ROJO: '#dc2626',
-  CODIGO_NARANJA: '#f97316',
-  CODIGO_AMBAR: '#ca8a04',
   OTRO: '#64748b',
 };
 
 const ETIQUETAS_DONA = {
   ACCIDENTE: 'Accidentes',
-  CHOQUE: 'Choques',
+  CHOQUE: 'Percances',
   ATROPELLADO: 'Atropellamientos',
-  PERCANCE: 'Siniestro (Operación)',
-  CODIGO_ROJO: 'Código Rojo',
-  CODIGO_NARANJA: 'Código Naranja',
-  CODIGO_AMBAR: 'Código Ámbar',
   OTRO: 'Otros',
 };
 
@@ -118,9 +111,8 @@ function calcularRangoPreset(preset) {
 
 const RESUMEN_INICIAL = {
   total: 0,
+  total_general: 0,
   siniestros_viales: 0,
-  codigos_criticos: 0,
-  percances_operativos: 0,
 };
 
 const SERIES_INICIALES = {
@@ -133,6 +125,25 @@ const SERIES_INICIALES = {
   top_conductores: [],
 };
 
+const TEXTOS_RELLENO_DETALLE = new Set([
+  'sin descripción',
+  'sin descripción registrada',
+  'sin ubicación registrada',
+  'reportado en mesa de control',
+  'unidad marcada con estatus de percance',
+  'unidad actualmente en estatus percance',
+  'unidad actualmente marcada en estatus de percance',
+  'reportado en operación',
+  'unidad registrada con percance operativo',
+]);
+
+function textoDetalleReal(valor) {
+  const texto = String(valor || '').trim();
+  if (!texto) return '';
+  if (TEXTOS_RELLENO_DETALLE.has(texto.toLowerCase())) return '';
+  return texto;
+}
+
 export default function DashboardSiniestros() {
   const hoyISO = useMemo(() => formatearISOLocal(new Date()), []);
 
@@ -144,10 +155,14 @@ export default function DashboardSiniestros() {
 
   const [resumen, setResumen] = useState(RESUMEN_INICIAL);
   const [series, setSeries] = useState(SERIES_INICIALES);
+  const [eventos, setEventos] = useState([]);
   const [conteosPorTipo, setConteosPorTipo] = useState({});
+  const [tipoFiltro, setTipoFiltro] = useState(null); // 'ACCIDENTE' | 'CHOQUE' | 'ATROPELLADO' | null
   const [vistaAnalisis, setVistaAnalisis] = useState('unidades'); // 'unidades' | 'rutas' | 'horarios'
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
+  const [modalRegistroAbierto, setModalRegistroAbierto] = useState(false);
+  const [catalogos, setCatalogos] = useState({ unidades: [], conductores: [], rutas: [] });
 
   const { fechaDesde, fechaHasta } = useMemo(() => {
     if (rangoActivo === 'otro') {
@@ -160,11 +175,12 @@ export default function DashboardSiniestros() {
     return { fechaDesde: desde, fechaHasta: hasta };
   }, [rangoActivo, modoOtro, otroDesde, otroHasta, otroDia]);
 
-  const consultarDatos = useCallback(async (desde, hasta) => {
+  const consultarDatos = useCallback(async (desde, hasta, tipo) => {
     if (desde && hasta && desde > hasta) {
       setError('La fecha inicial no puede ser mayor que la fecha final.');
       setResumen(RESUMEN_INICIAL);
       setSeries(SERIES_INICIALES);
+      setEventos([]);
       setConteosPorTipo({});
       setCargando(false);
       return;
@@ -177,6 +193,7 @@ export default function DashboardSiniestros() {
       const params = new URLSearchParams();
       if (desde) params.append('fecha_desde', desde);
       if (hasta) params.append('fecha_hasta', hasta);
+      if (tipo) params.append('tipo', tipo);
 
       const queryStr = params.toString();
       const url = `${API_BASE}/api/siniestros/dashboard${queryStr ? `?${queryStr}` : ''}`;
@@ -195,6 +212,7 @@ export default function DashboardSiniestros() {
       const json = await res.json();
       setResumen({ ...RESUMEN_INICIAL, ...(json?.resumen || {}) });
       setSeries({ ...SERIES_INICIALES, ...(json?.series || {}) });
+      setEventos(Array.isArray(json?.eventos) ? json.eventos : []);
 
       const mapaTipos = {};
       (json?.series?.por_tipo || []).forEach((item) => {
@@ -212,8 +230,87 @@ export default function DashboardSiniestros() {
   }, []);
 
   useEffect(() => {
-    consultarDatos(fechaDesde, fechaHasta);
-  }, [consultarDatos, fechaDesde, fechaHasta]);
+    consultarDatos(fechaDesde, fechaHasta, tipoFiltro);
+  }, [consultarDatos, fechaDesde, fechaHasta, tipoFiltro]);
+
+  const cargarCatalogos = useCallback(async () => {
+    try {
+      const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+      const headers = {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      };
+
+      const res = await fetch(`${API_BASE}/api/siniestros/catalogos`, { headers });
+      if (res.ok) {
+        const json = await res.json();
+        const unidades = Array.isArray(json?.unidades) ? json.unidades : [];
+        const conductores = Array.isArray(json?.conductores) ? json.conductores : [];
+        const rutas = Array.isArray(json?.rutas) ? json.rutas : [];
+        if (unidades.length > 0) {
+          setCatalogos({ unidades, conductores, rutas });
+          return;
+        }
+      }
+
+      // Fallback si /api/siniestros/catalogos falla o viene vacío
+      const [resUnid, resCond, resRutas] = await Promise.allSettled([
+        fetch(`${API_BASE}/api/despacho/catalogo/unidades`, { headers }),
+        fetch(`${API_BASE}/api/conductores`, { headers }),
+        fetch(`${API_BASE}/api/despacho/rutas`, { headers }),
+      ]);
+
+      let unidadesFb = [];
+      if (resUnid.status === 'fulfilled' && resUnid.value.ok) {
+        const dataU = await resUnid.value.json().catch(() => []);
+        const arrU = Array.isArray(dataU) ? dataU : dataU?.unidades || dataU?.data || [];
+        unidadesFb = arrU.map((u) => ({
+          id: u.id,
+          numero_eco: String(u.numero_eco || '').trim(),
+          tipo: String(u.tipo || 'SIN CLASIFICAR').toUpperCase(),
+          ruta_actual: u.ruta_actual || null,
+          tarjeton_actual: u.tarjeton_actual || null,
+          conductor_actual: u.conductor_actual || null,
+          corrida_actual: u.corrida_actual || null,
+        }));
+      }
+
+      let conductoresFb = [];
+      if (resCond.status === 'fulfilled' && resCond.value.ok) {
+        const dataC = await resCond.value.json().catch(() => []);
+        const arrC = Array.isArray(dataC) ? dataC : dataC?.conductores || dataC?.data || [];
+        conductoresFb = arrC.map((c) => ({
+          id: c.id,
+          tarjeton: String(c.tarjeton || '').split('_BAJA_')[0],
+          nombre: c.nombre || `${c.apellidos || ''} ${c.nombres || ''}`.trim() || 'Sin nombre',
+          estatus: c.estatus || 'activo',
+          accidentes_siniestros: Number(c.accidentes_siniestros || 0),
+          tipo_tarjeton: c.tipo_tarjeton || null,
+        }));
+      }
+
+      let rutasFb = [];
+      if (resRutas.status === 'fulfilled' && resRutas.value.ok) {
+        const dataR = await resRutas.value.json().catch(() => []);
+        const arrR = Array.isArray(dataR) ? dataR : dataR?.rutas || dataR?.data || [];
+        rutasFb = arrR.map((r) => (typeof r === 'string' ? r : r?.ruta || r?.nombre || '')).filter(Boolean);
+      }
+
+      if (unidadesFb.length > 0 || conductoresFb.length > 0 || rutasFb.length > 0) {
+        setCatalogos({
+          unidades: unidadesFb,
+          conductores: conductoresFb,
+          rutas: rutasFb,
+        });
+      }
+    } catch (err) {
+      console.error('Error cargando catálogos de siniestros:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    cargarCatalogos();
+  }, [cargarCatalogos]);
 
   const descripcionPeriodo = useMemo(() => {
     if (rangoActivo === 'total' || (!fechaDesde && !fechaHasta)) {
@@ -230,10 +327,11 @@ export default function DashboardSiniestros() {
   }, [rangoActivo, fechaDesde, fechaHasta]);
 
   const totalSiniestros = Number(resumen.total || 0);
+  const totalGeneral = Number(resumen.total_general ?? resumen.total ?? 0);
 
   const pctDeTotal = (cantidad) => {
-    if (!totalSiniestros) return '0%';
-    return `${Math.round((cantidad / totalSiniestros) * 100)}%`;
+    if (!totalGeneral) return '0%';
+    return `${Math.round((cantidad / totalGeneral) * 100)}%`;
   };
 
   // Datos para gráfica 1: Evolución cronológica
@@ -301,6 +399,20 @@ export default function DashboardSiniestros() {
     [datosAnalisis]
   );
 
+  const tarjetaActiva = useMemo(
+    () => TARJETAS_TIPO.find((t) => t.key === tipoFiltro) || null,
+    [tipoFiltro]
+  );
+
+  const eventosOrdenados = useMemo(() => {
+    if (!tipoFiltro) return [];
+    return [...eventos].sort((a, b) => {
+      const ta = String(a?.timestamp || `${a?.fecha || ''} ${a?.hora || ''}`);
+      const tb = String(b?.timestamp || `${b?.fecha || ''} ${b?.hora || ''}`);
+      return tb.localeCompare(ta);
+    });
+  }, [eventos, tipoFiltro]);
+
   return (
     <div className="siniestros-page">
       <Header />
@@ -316,19 +428,35 @@ export default function DashboardSiniestros() {
               <span>Periodo</span>
             </div>
 
-            <div className="siniestros-segmented" role="tablist" aria-label="Rango de tiempo">
-              {OPCIONES_RANGO.map((op) => (
-                <button
-                  key={op.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={rangoActivo === op.id}
-                  className={`siniestros-segmented__btn ${rangoActivo === op.id ? 'active' : ''}`}
-                  onClick={() => setRangoActivo(op.id)}
-                >
-                  {op.label}
-                </button>
-              ))}
+            <div className="siniestros-toolbar__actions">
+              <div className="siniestros-segmented" role="tablist" aria-label="Rango de tiempo">
+                {OPCIONES_RANGO.map((op) => (
+                  <button
+                    key={op.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={rangoActivo === op.id}
+                    className={`siniestros-segmented__btn ${rangoActivo === op.id ? 'active' : ''}`}
+                    onClick={() => setRangoActivo(op.id)}
+                  >
+                    {op.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="siniestros-btn-registrar"
+                onClick={() => {
+                  if (catalogos.unidades.length === 0) cargarCatalogos();
+                  setModalRegistroAbierto(true);
+                }}
+              >
+                <svg width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" viewBox="0 0 24 24" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+                <span>Registrar siniestro</span>
+              </button>
             </div>
           </div>
 
@@ -439,8 +567,22 @@ export default function DashboardSiniestros() {
               return (
                 <div
                   key={item.key}
-                  className="siniestros-mini-card"
-                  style={{ '--mini-accent': item.accent }}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={tipoFiltro === item.key}
+                  className={`siniestros-mini-card ${tipoFiltro === item.key ? 'active' : ''}`}
+                  style={{
+                    '--mini-accent': item.accent,
+                    cursor: 'pointer',
+                    ...(tipoFiltro === item.key ? { outline: `2px solid ${item.accent}`, outlineOffset: 2 } : {}),
+                  }}
+                  onClick={() => setTipoFiltro((prev) => (prev === item.key ? null : item.key))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setTipoFiltro((prev) => (prev === item.key ? null : item.key));
+                    }
+                  }}
                 >
                   <div className="siniestros-mini-card__top">
                     <span className="siniestros-mini-card__dot" aria-hidden="true" />
@@ -682,7 +824,105 @@ export default function DashboardSiniestros() {
             </div>
           </article>
         </section>
+
+        {/* Listado de siniestros cuando hay una tarjeta de tipo seleccionada */}
+        {tipoFiltro && (
+          <section className="siniestros-list-card" aria-label="Listado de siniestros filtrados">
+            <div className="siniestros-list-card__header">
+              <div>
+                <h2 className="siniestros-chart-card__title">
+                  Listado de {tarjetaActiva?.label || 'Siniestros'}
+                </h2>
+                <p className="siniestros-chart-card__sub">
+                  Ordenados por fecha de forma descendente ·{' '}
+                  {cargando
+                    ? 'Cargando...'
+                    : `${eventosOrdenados.length} ${eventosOrdenados.length === 1 ? 'registro' : 'registros'}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="siniestros-list-clear-btn"
+                onClick={() => setTipoFiltro(null)}
+              >
+                Quitar filtro
+              </button>
+            </div>
+
+            {cargando ? (
+              <div className="siniestros-chart-empty">Cargando listado de siniestros...</div>
+            ) : eventosOrdenados.length === 0 ? (
+              <div className="siniestros-chart-empty">
+                No hay registros de {tarjetaActiva?.label?.toLowerCase() || 'este tipo'} en el periodo seleccionado.
+              </div>
+            ) : (
+              <div className="siniestros-table-wrap">
+                <table className="siniestros-table">
+                  <thead>
+                    <tr>
+                      <th>Fecha y Hora</th>
+                      <th>Origen</th>
+                      <th>Unidad</th>
+                      <th>Ruta</th>
+                      <th>Conductor</th>
+                      <th>Detalle</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {eventosOrdenados.map((ev) => {
+                      const resumenReal = textoDetalleReal(ev.resumen);
+                      const ubicacionReal = textoDetalleReal(ev.ubicacion);
+                      return (
+                        <tr key={ev.id}>
+                          <td className="siniestros-table__fecha">
+                            <strong>{ev.fecha ? formatearFechaMX(ev.fecha) : ''}</strong>
+                            {ev.hora && <span>{ev.hora}</span>}
+                          </td>
+                          <td>
+                            {ev.origen_label && <div>{ev.origen_label}</div>}
+                          </td>
+                          <td>
+                            <div className="siniestros-table__unidad">
+                              {ev.numero_economico || 'N/D'}
+                            </div>
+                            {ev.tipo_unidad && ev.tipo_unidad !== 'SIN CLASIFICAR' && (
+                              <div className="siniestros-table__sub">{ev.tipo_unidad}</div>
+                            )}
+                          </td>
+                          <td>{ev.ruta || 'Sin ruta'}</td>
+                          <td>
+                            <div>{ev.conductor || 'No asignado'}</div>
+                            {ev.conductor_tarjeton && (
+                              <div className="siniestros-table__sub">T-{ev.conductor_tarjeton}</div>
+                            )}
+                          </td>
+                          <td className="siniestros-table__detalle">
+                            {resumenReal && <div>{resumenReal}</div>}
+                            {ubicacionReal && ubicacionReal !== resumenReal && (
+                              <div className="siniestros-table__sub">{ubicacionReal}</div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
       </main>
+
+      <ModalRegistroSiniestro
+        abierto={modalRegistroAbierto}
+        eventoEditar={null}
+        catalogos={catalogos}
+        onClose={() => setModalRegistroAbierto(false)}
+        onGuardado={() => {
+          setModalRegistroAbierto(false);
+          consultarDatos(fechaDesde, fechaHasta, tipoFiltro);
+        }}
+      />
     </div>
   );
 }

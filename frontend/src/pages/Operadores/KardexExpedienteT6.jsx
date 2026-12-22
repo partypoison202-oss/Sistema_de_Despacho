@@ -18,7 +18,7 @@ const mergeConductorWithDetail = (base, detail) => {
   if (!base) return detail;
   const merged = { ...detail };
   Object.entries(base).forEach(([k, v]) => {
-    if (v !== null && v !== undefined && k !== 'foto' && k !== 'qr_documento' && k !== 'siniestros_vinculados' && k !== 'horas_trabajadas_resumen') {
+    if (v !== null && v !== undefined && k !== 'foto' && k !== 'qr_documento' && k !== 'siniestros_vinculados' && k !== 'horas_trabajadas_resumen' && k !== 'atencion_medica') {
       merged[k] = v;
     }
   });
@@ -26,6 +26,7 @@ const mergeConductorWithDetail = (base, detail) => {
   merged.qr_documento = detail.qr_documento ?? base.qr_documento ?? null;
   merged.siniestros_vinculados = detail.siniestros_vinculados ?? base.siniestros_vinculados ?? [];
   merged.horas_trabajadas_resumen = detail.horas_trabajadas_resumen ?? base.horas_trabajadas_resumen ?? null;
+  merged.atencion_medica = detail.atencion_medica ?? base.atencion_medica ?? null;
   return merged;
 };
 
@@ -253,6 +254,8 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true, ho
     ultimaCapacitacion,
     restriccionesMedicas,
     historialMedicoTexto,
+    proximaCitaMedica,
+    atencionMedica,
     observaciones
   } = data;
 
@@ -612,9 +615,8 @@ const ExpedienteDocumento = memo(({ data, onOpenModal, showDevMarkers = true, ho
             <div className="kardex-medical-text">
               <div>{restriccionesMedicas}</div>
               <div>{historialMedicoTexto}</div>
-              <div className={`inline-flex items-center justify-center gap-1.5 flex-wrap px-2 py-0.5 rounded mt-1 ${showDevMarkers ? 'kardex-cell-hardcoded' : ''}`}>
-                <span>Próxima cita médica: {DEMO_PROXIMA_CITA_MEDICA}</span>
-                {showDevMarkers && <HardcodedBadge title="Falta columna proxima_cita_medica en conductores" />}
+              <div className="inline-flex items-center justify-center gap-1.5 flex-wrap px-2 py-0.5 rounded mt-1">
+                <span>Próxima cita médica: {proximaCitaMedica}</span>
               </div>
             </div>
             <div className="kardex-admin-footer">
@@ -1346,13 +1348,34 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
               {activeModal === 'medicas' && (
                 <div className="space-y-3">
                   <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
-                    <div className="text-xs uppercase font-bold text-[#6d0f2e] mb-1">Condicionamientos Médicos</div>
+                    <div className="text-xs uppercase font-bold text-[#6d0f2e] mb-1">Restricciones Médicas</div>
                     <div className="text-sm text-slate-800">{data.restriccionesMedicas}</div>
                   </div>
                   <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
-                    <div className="text-xs uppercase font-bold text-[#6d0f2e] mb-1">Historial Médico Registrado</div>
+                    <div className="text-xs uppercase font-bold text-[#6d0f2e] mb-1">Seguimiento en Atención Médica</div>
                     <div className="text-sm text-slate-800">{data.historialMedicoTexto}</div>
+                    <div className="text-xs text-slate-600 mt-1">
+                      Próxima cita médica: <strong>{data.proximaCitaMedica}</strong>
+                    </div>
                   </div>
+                  {data.atencionMedica?.seguimientos?.length > 0 && (
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
+                      <div className="text-xs uppercase font-bold text-[#6d0f2e] mb-2">Últimos registros de monitoreo</div>
+                      <div className="space-y-2">
+                        {data.atencionMedica.seguimientos.slice(0, 5).map((sg) => (
+                          <div key={sg.id} className="text-xs bg-white p-2.5 rounded-lg border border-slate-200">
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <strong className="text-slate-800">{formatearFecha(sg.fecha_registro)}</strong>
+                              <span className="font-bold text-[#0f766e]">
+                                {sg.estatus_control === 'SIN_CONTROL' ? 'Sin control' : 'En control'}
+                              </span>
+                            </div>
+                            <div className="text-slate-700">{sg.nota_evolucion}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50">
                     <div className="text-xs uppercase font-bold text-[#6d0f2e] mb-1">Condicionamientos Jurídicos</div>
                     <div className="text-sm text-slate-800">{data.condicionamientosJuridicos}</div>

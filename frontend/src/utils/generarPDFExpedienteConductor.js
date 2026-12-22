@@ -243,12 +243,9 @@ export const DEMO_PROXIMA_CITA_MEDICA = '07/11/2026';
 
 const ETIQUETAS_TIPO_SINIESTRO = {
   ACCIDENTE: 'Accidente Vial',
-  CHOQUE: 'Choque',
-  ATROPELLADO: 'Atropellado',
-  CODIGO_ROJO: 'Código Rojo',
-  CODIGO_AMBAR: 'Código Ámbar',
-  CODIGO_NARANJA: 'Código Naranja',
-  PERCANCE: 'Percance Operativo',
+  CHOQUE: 'Percance',
+  ATROPELLADO: 'Atropellamiento',
+  PERCANCE: 'Percance',
   OTRO: 'Otro Siniestro',
 };
 
@@ -315,7 +312,7 @@ export const buildExpedienteData = (conductor, hoursPeriod = 'mes') => {
 
   vinculados.forEach((s) => {
     if (!s) return;
-    vistos.add(Number(s.id));
+    vistos.add(String(s.id));
     const responsable = clasificarResponsabilidad(s.responsabilidad, s.descripcion_hechos, true);
     siniestrosNormalizados.push({
       id: `sin-formal-${s.id}`,
@@ -330,7 +327,7 @@ export const buildExpedienteData = (conductor, hoursPeriod = 'mes') => {
 
   legacyRaw.forEach((item, idx) => {
     if (!item || typeof item !== 'object') return;
-    if (item.siniestro_id && vistos.has(Number(item.siniestro_id))) return;
+    if (item.siniestro_id && vistos.has(String(item.siniestro_id))) return;
     const motivo = String(item?.motivo || item?.descripcion || 'Siniestro registrado').trim();
     const tieneCampoResp = Boolean(item?.responsable || item?.responsabilidad);
     const responsable = clasificarResponsabilidad(item?.responsable || item?.responsabilidad, motivo, tieneCampoResp);
@@ -474,17 +471,39 @@ export const buildExpedienteData = (conductor, hoursPeriod = 'mes') => {
     numeroLicencia: numLicRaw || 'Sin registrar'
   };
 
-  // 5. Restricciones médicas (real + campo cita hardcodeado)
-  const restriccionesMedicas = conductor?.condicionamientos_medicos?.trim() || 'Sin restricciones médicas registradas.';
+  // 5. Restricciones médicas (conectado con el módulo de Atención Médica + respaldo de BD)
+  const atencionMedica = conductor?.atencion_medica || null;
+  const restAtencion = String(atencionMedica?.restricciones_medicas || '').trim();
+  const restCond = String(conductor?.condicionamientos_medicos || '').trim();
+
+  let restriccionesMedicas = 'Sin restricciones médicas registradas.';
+  if (restAtencion && restCond && restAtencion.toLowerCase() !== restCond.toLowerCase()) {
+    restriccionesMedicas = `${restAtencion} · ${restCond}`;
+  } else if (restAtencion || restCond) {
+    restriccionesMedicas = restAtencion || restCond;
+  }
+
   const detalleMedicoExtra = [
     conductor?.enfermedades ? `Enfermedades: ${conductor.enfermedades}` : null,
     conductor?.alergias ? `Alergias: ${conductor.alergias}` : null,
     conductor?.tipo_sangre ? `Tipo de sangre: ${conductor.tipo_sangre}` : null
   ].filter(Boolean);
 
-  const historialMedicoTexto = detalleMedicoExtra.length > 0
-    ? detalleMedicoExtra.join(' · ')
-    : 'Historial médico: sin observaciones relevantes para la operación.';
+  let historialMedicoTexto = 'Historial médico: sin observaciones relevantes para la operación.';
+  if (atencionMedica?.ultimo_seguimiento) {
+    const seg = atencionMedica.ultimo_seguimiento;
+    historialMedicoTexto = `Monitoreo (${formatearFecha(seg.fecha_registro)} · ${atencionMedica.estatus_control_label}): ${seg.nota_evolucion}`;
+  } else if (atencionMedica) {
+    historialMedicoTexto = `Atención Médica: ${atencionMedica.estatus_control_label}`;
+  } else if (detalleMedicoExtra.length > 0) {
+    historialMedicoTexto = detalleMedicoExtra.join(' · ');
+  }
+
+  const proximaCitaMedica = atencionMedica?.proxima_cita
+    ? `${formatearFecha(atencionMedica.proxima_cita.fecha_cita)}${
+        atencionMedica.proxima_cita.hora_cita ? ` ${atencionMedica.proxima_cita.hora_cita} hrs` : ''
+      }`
+    : 'Sin cita médica programada';
 
   // 6. Horas trabajadas reales según el filtro activo ('dia' | 'quincena' | 'mes')
   const resumenHoras = conductor?.horas_trabajadas_resumen || null;
@@ -553,6 +572,8 @@ export const buildExpedienteData = (conductor, hoursPeriod = 'mes') => {
       : 'Sin registrar',
     restriccionesMedicas,
     historialMedicoTexto,
+    proximaCitaMedica,
+    atencionMedica,
     condicionamientosJuridicos: conductor?.condicionamientos_juridicos?.trim() || 'Sin condicionamientos jurídicos registrados.',
     evaluacion: conductor?.evaluacion?.trim() || 'Sin evaluación registrada.',
     observaciones: conductor?.observaciones?.trim() || 'Sin observaciones generales registradas.'
@@ -785,6 +806,7 @@ export const generarPDFExpedienteConductor = async (conductor, options = {}) => 
     ultimaCapacitacion,
     restriccionesMedicas,
     historialMedicoTexto,
+    proximaCitaMedica,
     observaciones
   } = data;
 
@@ -1236,7 +1258,7 @@ export const generarPDFExpedienteConductor = async (conductor, options = {}) => 
   const medLines = [
     ...pdf.splitTextToSize(restriccionesMedicas, tblW - 6),
     ...pdf.splitTextToSize(historialMedicoTexto, tblW - 6),
-    `Próxima cita médica: ${DEMO_PROXIMA_CITA_MEDICA}`
+    `Próxima cita médica: ${proximaCitaMedica}`
   ];
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(7.6);

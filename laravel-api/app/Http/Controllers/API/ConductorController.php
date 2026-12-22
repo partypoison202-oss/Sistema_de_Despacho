@@ -457,6 +457,7 @@ class ConductorController extends Controller
                             $q->orWhereIn('siniestros.conductor_tarjeton', $candidatosTarj);
                         }
                     })
+                    ->whereNotIn('siniestros.tipo_evento', ['CODIGO_ROJO', 'CODIGO_AMBAR', 'CODIGO_NARANJA'])
                     ->orderBy('siniestros.fecha_evento', 'desc')
                     ->orderBy('siniestros.id', 'desc')
                     ->get();
@@ -469,7 +470,7 @@ class ConductorController extends Controller
                     ? DB::table('siniestros_seguimientos')->whereIn('siniestro_id', $sinIds)->orderBy('fecha', 'desc')->orderBy('id', 'desc')->get()->groupBy('siniestro_id')
                     : collect();
 
-                $conductor->siniestros_vinculados = $sinRows->map(function ($s) use ($fotosMap, $segMap) {
+                $vinculados = $sinRows->map(function ($s) use ($fotosMap, $segMap) {
                     $fotos = $fotosMap->get($s->id, collect())
                         ->map(fn ($f) => !empty($f->ruta_foto) ? asset('storage/' . $f->ruta_foto) : null)
                         ->filter()->values()->all();
@@ -515,11 +516,247 @@ class ConductorController extends Controller
                         'seguimientos' => $seguimientos,
                     ];
                 })->values()->all();
+
+                // Incluir percances operativos vinculados por tarjetón (Mesa de Control, Operación Actual e Historial)
+                $percancesVistos = [];
+                if (!empty($candidatosTarj)) {
+                    try {
+                        if (Schema::hasTable('plataforma_movimientos')) {
+                            $platPercances = DB::table('plataforma_movimientos')
+                                ->leftJoin('unidades', 'plataforma_movimientos.unidad_id', '=', 'unidades.id')
+                                ->select(
+                                    'plataforma_movimientos.id',
+                                    'plataforma_movimientos.created_at',
+                                    'plataforma_movimientos.ruta_asignada',
+                                    'plataforma_movimientos.motivo',
+                                    'unidades.numero_eco',
+                                    'unidades.tipo as tipo_unidad'
+                                )
+                                ->whereIn('plataforma_movimientos.tarjeton_asignado', $candidatosTarj)
+                                ->whereRaw('LOWER(plataforma_movimientos.estatus_nuevo) = ?', ['percance'])
+                                ->orderBy('plataforma_movimientos.created_at', 'desc')
+                                ->get();
+
+                            foreach ($platPercances as $pm) {
+                                $fechaStr = substr((string) ($pm->created_at ?? ''), 0, 10);
+                                $eco = $pm->numero_eco ?: 'S/N';
+                                $dedupe = $eco . '|' . $fechaStr;
+                                if (isset($percancesVistos[$dedupe])) continue;
+                                $percancesVistos[$dedupe] = true;
+
+                                $vinculados[] = [
+                                    'id' => 'plat-' . $pm->id,
+                                    'folio' => 'MC-' . str_pad((string) $pm->id, 4, '0', STR_PAD_LEFT),
+                                    'tipo_evento' => 'CHOQUE',
+                                    'fecha' => $fechaStr,
+                                    'hora' => substr((string) ($pm->created_at ?? ''), 11, 5) ?: null,
+                                    'unidad' => $eco,
+                                    'tipo_unidad' => $pm->tipo_unidad ?: 'SIN CLASIFICAR',
+                                    'ruta' => $pm->ruta_asignada ?: 'Sin ruta',
+                                    'ubicacion' => null,
+                                    'descripcion_hechos' => trim((string) ($pm->motivo ?? '')) ?: 'Percance operativo',
+                                    'responsabilidad' => 'PENDIENTE',
+                                    'estatus_seguimiento' => 'ABIERTO',
+                                    'observaciones' => $pm->motivo ?? null,
+                                    'fotos' => [],
+                                    'seguimientos' => [],
+                                ];
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        \Log::warning('ConductorController::show plataforma_movimientos percances: ' . $e->getMessage());
+                    }
+
+                    try {
+                        if (Schema::hasTable('informacion_operativa')) {
+                            $ioPercances = DB::table('informacion_operativa')
+                                ->leftJoin('unidades', 'informacion_operativa.unidad_id', '=', 'unidades.id')
+                                ->select(
+                                    'informacion_operativa.id',
+                                    'informacion_operativa.updated_at',
+                                    'informacion_operativa.fecha_registro',
+                                    'informacion_operativa.ruta',
+                                    'informacion_operativa.motivo_estatus',
+                                    'informacion_operativa.observaciones',
+                                    'unidades.numero_eco',
+                                    'unidades.tipo as tipo_unidad'
+                                )
+                                ->whereIn('informacion_operativa.numero_tarjeton', $candidatosTarj)
+                                ->whereRaw('LOWER(informacion_operativa.estatus) = ?', ['percance'])
+                                ->get();
+
+                            foreach ($ioPercances as $io) {
+                                $fechaStr = substr((string) ($io->fecha_registro ?? $io->updated_at ?? ''), 0, 10);
+                                $eco = $io->numero_eco ?: 'S/N';
+                                $dedupe = $eco . '|' . $fechaStr;
+                                if (isset($percancesVistos[$dedupe])) continue;
+                                $percancesVistos[$dedupe] = true;
+
+                                $motivo = trim((string) ($io->motivo_estatus ?? $io->observaciones ?? ''));
+                                $vinculados[] = [
+                                    'id' => 'io-' . $io->id,
+                                    'folio' => 'OP-' . str_pad((string) $io->id, 4, '0', STR_PAD_LEFT),
+                                    'tipo_evento' => 'CHOQUE',
+                                    'fecha' => $fechaStr,
+                                    'hora' => substr((string) ($io->updated_at ?? ''), 11, 5) ?: null,
+                                    'unidad' => $eco,
+                                    'tipo_unidad' => $io->tipo_unidad ?: 'SIN CLASIFICAR',
+                                    'ruta' => $io->ruta ?: 'Sin ruta',
+                                    'ubicacion' => null,
+                                    'descripcion_hechos' => $motivo !== '' ? $motivo : 'Percance operativo',
+                                    'responsabilidad' => 'PENDIENTE',
+                                    'estatus_seguimiento' => 'ABIERTO',
+                                    'observaciones' => $motivo !== '' ? $motivo : null,
+                                    'fotos' => [],
+                                    'seguimientos' => [],
+                                ];
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        \Log::warning('ConductorController::show informacion_operativa percances: ' . $e->getMessage());
+                    }
+
+                    try {
+                        if (Schema::hasTable('historial_operativo')) {
+                            $histPercances = DB::table('historial_operativo')
+                                ->leftJoin('unidades', 'historial_operativo.unidad_id', '=', 'unidades.id')
+                                ->select(
+                                    'historial_operativo.id',
+                                    'historial_operativo.fecha_historial',
+                                    'historial_operativo.created_at',
+                                    'historial_operativo.ruta',
+                                    'historial_operativo.motivo_estatus',
+                                    'unidades.numero_eco',
+                                    'unidades.tipo as tipo_unidad'
+                                )
+                                ->whereIn('historial_operativo.numero_tarjeton', $candidatosTarj)
+                                ->whereRaw('LOWER(historial_operativo.estatus) = ?', ['percance'])
+                                ->orderBy('historial_operativo.fecha_historial', 'desc')
+                                ->orderBy('historial_operativo.id', 'desc')
+                                ->get();
+
+                            foreach ($histPercances as $h) {
+                                $fechaStr = substr((string) ($h->fecha_historial ?? $h->created_at ?? ''), 0, 10);
+                                $eco = $h->numero_eco ?: 'S/N';
+                                $dedupe = $eco . '|' . $fechaStr;
+                                if (isset($percancesVistos[$dedupe])) continue;
+                                $percancesVistos[$dedupe] = true;
+
+                                $motivo = trim((string) ($h->motivo_estatus ?? ''));
+                                $vinculados[] = [
+                                    'id' => 'hist-' . $h->id,
+                                    'folio' => 'HO-' . str_pad((string) $h->id, 4, '0', STR_PAD_LEFT),
+                                    'tipo_evento' => 'CHOQUE',
+                                    'fecha' => $fechaStr,
+                                    'hora' => substr((string) ($h->created_at ?? ''), 11, 5) ?: null,
+                                    'unidad' => $eco,
+                                    'tipo_unidad' => $h->tipo_unidad ?: 'SIN CLASIFICAR',
+                                    'ruta' => $h->ruta ?: 'Sin ruta',
+                                    'ubicacion' => null,
+                                    'descripcion_hechos' => $motivo !== '' ? $motivo : 'Percance operativo',
+                                    'responsabilidad' => 'PENDIENTE',
+                                    'estatus_seguimiento' => 'CERRADO',
+                                    'observaciones' => $motivo !== '' ? $motivo : null,
+                                    'fotos' => [],
+                                    'seguimientos' => [],
+                                ];
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        \Log::warning('ConductorController::show historial_operativo percances: ' . $e->getMessage());
+                    }
+                }
+
+                usort($vinculados, fn ($a, $b) => strcmp((string) ($b['fecha'] ?? ''), (string) ($a['fecha'] ?? '')));
+                $conductor->siniestros_vinculados = $vinculados;
             } else {
                 $conductor->siniestros_vinculados = [];
             }
         } catch (\Throwable $e) {
             $conductor->siniestros_vinculados = [];
+        }
+
+        // Adjuntar información del módulo de Atención Médica (estatus, restricciones, monitoreo y próxima cita)
+        try {
+            if (Schema::hasTable('atencion_medica_pacientes')) {
+                $pacienteMed = DB::table('atencion_medica_pacientes')
+                    ->where('conductor_id', $conductor->id)
+                    ->first();
+
+                if ($pacienteMed) {
+                    $estatusCtrl = strtoupper(trim((string) ($pacienteMed->estatus_control ?? 'EN_CONTROL')));
+                    $hoyMed = \Carbon\Carbon::now('America/Mexico_City')->toDateString();
+
+                    $proximaCita = null;
+                    $citasMed = [];
+                    if (Schema::hasTable('atencion_medica_citas')) {
+                        $proximaRow = DB::table('atencion_medica_citas')
+                            ->where('paciente_id', $pacienteMed->id)
+                            ->where('fecha_cita', '>=', $hoyMed)
+                            ->where('estatus_cita', 'PROGRAMADA')
+                            ->orderBy('fecha_cita', 'asc')
+                            ->orderBy('hora_cita', 'asc')
+                            ->first();
+
+                        if ($proximaRow) {
+                            $proximaCita = [
+                                'id' => (int) $proximaRow->id,
+                                'fecha_cita' => (string) $proximaRow->fecha_cita,
+                                'hora_cita' => $proximaRow->hora_cita ? (string) $proximaRow->hora_cita : '',
+                                'motivo' => trim((string) ($proximaRow->motivo ?? '')),
+                            ];
+                        }
+
+                        $citasMed = DB::table('atencion_medica_citas')
+                            ->where('paciente_id', $pacienteMed->id)
+                            ->orderBy('fecha_cita', 'desc')
+                            ->orderBy('id', 'desc')
+                            ->limit(10)
+                            ->get()
+                            ->map(fn ($c) => [
+                                'id' => (int) $c->id,
+                                'fecha_cita' => (string) $c->fecha_cita,
+                                'hora_cita' => $c->hora_cita ? (string) $c->hora_cita : '',
+                                'motivo' => trim((string) ($c->motivo ?? '')),
+                                'estatus_cita' => (string) ($c->estatus_cita ?? 'PROGRAMADA'),
+                            ])->values()->all();
+                    }
+
+                    $seguimientosMed = [];
+                    if (Schema::hasTable('atencion_medica_seguimientos')) {
+                        $seguimientosMed = DB::table('atencion_medica_seguimientos')
+                            ->where('paciente_id', $pacienteMed->id)
+                            ->orderBy('fecha_registro', 'desc')
+                            ->orderBy('id', 'desc')
+                            ->limit(10)
+                            ->get()
+                            ->map(fn ($sg) => [
+                                'id' => (int) $sg->id,
+                                'fecha_registro' => (string) $sg->fecha_registro,
+                                'estatus_control' => strtoupper(trim((string) ($sg->estatus_control ?? 'EN_CONTROL'))),
+                                'nota_evolucion' => (string) $sg->nota_evolucion,
+                                'registrado_por' => $sg->registrado_por ?? null,
+                            ])->values()->all();
+                    }
+
+                    $conductor->atencion_medica = [
+                        'paciente_id' => (int) $pacienteMed->id,
+                        'estatus_control' => $estatusCtrl,
+                        'estatus_control_label' => $estatusCtrl === 'SIN_CONTROL' ? 'Sin control' : 'En control',
+                        'restricciones_medicas' => trim((string) ($pacienteMed->restricciones_medicas ?? '')),
+                        'proxima_cita' => $proximaCita,
+                        'ultimo_seguimiento' => $seguimientosMed[0] ?? null,
+                        'seguimientos' => $seguimientosMed,
+                        'citas' => $citasMed,
+                    ];
+                } else {
+                    $conductor->atencion_medica = null;
+                }
+            } else {
+                $conductor->atencion_medica = null;
+            }
+        } catch (\Throwable $e) {
+            $conductor->atencion_medica = null;
         }
 
         // Calcular horas laboradas en solo lectura cruzando historial_operativo e informacion_operativa
