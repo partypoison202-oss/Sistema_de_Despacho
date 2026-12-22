@@ -102,19 +102,24 @@ class AtencionMedicaController extends Controller
         return mb_convert_case(mb_strtolower($texto, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
     }
 
-    private function decodificarVehiculos(?string $raw): array
+    private function baseQueryPacientes()
     {
-        if (!$raw) {
-            return [];
-        }
-        $decoded = json_decode($raw, true);
-        if (!is_array($decoded)) {
-            return [];
-        }
-        return array_values(array_unique(array_filter(array_map(
-            fn ($v) => strtoupper(trim((string) $v)),
-            $decoded
-        ))));
+        return DB::table('atencion_medica_pacientes as p')
+            ->join('conductores as c', 'p.conductor_id', '=', 'c.id')
+            ->select(
+                'p.id',
+                'p.conductor_id',
+                'p.estatus_control',
+                'p.restricciones_medicas',
+                'p.registrado_por',
+                'p.updated_at',
+                'c.tarjeton',
+                'c.nombres',
+                'c.apellidos',
+                'c.estatus as estatus_operador',
+                'c.tipo_tarjeton',
+                'c.observaciones'
+            );
     }
 
     private function formatearPaciente(object $row): array
@@ -136,11 +141,6 @@ class AtencionMedicaController extends Controller
             'observaciones_generales' => trim((string) ($row->observaciones ?? '')),
             'estatus_control' => $estatusControl,
             'estatus_control_label' => $estatusControl === 'SIN_CONTROL' ? 'Sin control' : 'En control',
-            'valoracion_periodica' => (bool) ($row->valoracion_periodica ?? false),
-            'fecha_valoracion_periodica' => $row->fecha_valoracion_periodica ? (string) $row->fecha_valoracion_periodica : '',
-            'valoracion_anual' => (bool) ($row->valoracion_anual ?? false),
-            'fecha_valoracion_anual' => $row->fecha_valoracion_anual ? (string) $row->fecha_valoracion_anual : '',
-            'vehiculos_restringidos' => $this->decodificarVehiculos($row->vehiculos_restringidos ?? null),
             'restricciones_medicas' => trim((string) ($row->restricciones_medicas ?? '')),
             'registrado_por' => $row->registrado_por ?? null,
             'updated_at' => $row->updated_at ? (string) $row->updated_at : null,
@@ -197,27 +197,7 @@ class AtencionMedicaController extends Controller
         try {
             $this->ensureTablesExist();
 
-            $rows = DB::table('atencion_medica_pacientes as p')
-                ->join('conductores as c', 'p.conductor_id', '=', 'c.id')
-                ->select(
-                    'p.id',
-                    'p.conductor_id',
-                    'p.estatus_control',
-                    'p.valoracion_periodica',
-                    'p.fecha_valoracion_periodica',
-                    'p.valoracion_anual',
-                    'p.fecha_valoracion_anual',
-                    'p.vehiculos_restringidos',
-                    'p.restricciones_medicas',
-                    'p.registrado_por',
-                    'p.updated_at',
-                    'c.tarjeton',
-                    'c.nombres',
-                    'c.apellidos',
-                    'c.estatus as estatus_operador',
-                    'c.tipo_tarjeton',
-                    'c.observaciones'
-                )
+            $rows = $this->baseQueryPacientes()
                 ->orderBy('c.apellidos')
                 ->orderBy('c.nombres')
                 ->get();
@@ -307,27 +287,7 @@ class AtencionMedicaController extends Controller
                 'updated_at' => now(),
             ]);
 
-            $row = DB::table('atencion_medica_pacientes as p')
-                ->join('conductores as c', 'p.conductor_id', '=', 'c.id')
-                ->select(
-                    'p.id',
-                    'p.conductor_id',
-                    'p.estatus_control',
-                    'p.valoracion_periodica',
-                    'p.fecha_valoracion_periodica',
-                    'p.valoracion_anual',
-                    'p.fecha_valoracion_anual',
-                    'p.vehiculos_restringidos',
-                    'p.restricciones_medicas',
-                    'p.registrado_por',
-                    'p.updated_at',
-                    'c.tarjeton',
-                    'c.nombres',
-                    'c.apellidos',
-                    'c.estatus as estatus_operador',
-                    'c.tipo_tarjeton',
-                    'c.observaciones'
-                )
+            $row = $this->baseQueryPacientes()
                 ->where('p.id', $id)
                 ->first();
 
@@ -406,27 +366,7 @@ class AtencionMedicaController extends Controller
 
             DB::table('atencion_medica_pacientes')->where('id', $id)->update($datos);
 
-            $row = DB::table('atencion_medica_pacientes as p')
-                ->join('conductores as c', 'p.conductor_id', '=', 'c.id')
-                ->select(
-                    'p.id',
-                    'p.conductor_id',
-                    'p.estatus_control',
-                    'p.valoracion_periodica',
-                    'p.fecha_valoracion_periodica',
-                    'p.valoracion_anual',
-                    'p.fecha_valoracion_anual',
-                    'p.vehiculos_restringidos',
-                    'p.restricciones_medicas',
-                    'p.registrado_por',
-                    'p.updated_at',
-                    'c.tarjeton',
-                    'c.nombres',
-                    'c.apellidos',
-                    'c.estatus as estatus_operador',
-                    'c.tipo_tarjeton',
-                    'c.observaciones'
-                )
+            $row = $this->baseQueryPacientes()
                 ->where('p.id', $id)
                 ->first();
 
@@ -824,7 +764,6 @@ class AtencionMedicaController extends Controller
                     'p.id',
                     'p.conductor_id',
                     'p.estatus_control',
-                    'p.vehiculos_restringidos',
                     'p.restricciones_medicas',
                     'c.tarjeton',
                     'c.nombres',
@@ -834,9 +773,8 @@ class AtencionMedicaController extends Controller
 
             $lista = [];
             foreach ($rows as $r) {
-                $vehiculos = $this->decodificarVehiculos($r->vehiculos_restringidos ?? null);
                 $texto = trim((string) ($r->restricciones_medicas ?? ''));
-                if (empty($vehiculos) && $texto === '') {
+                if ($texto === '') {
                     continue;
                 }
                 $tarjetonLimpio = explode('_BAJA_', (string) ($r->tarjeton ?? ''))[0];
@@ -848,7 +786,6 @@ class AtencionMedicaController extends Controller
                     'nombre' => $this->formatearNombreTitulo($nombreFull) ?? 'Sin nombre',
                     'estatus_control' => $r->estatus_control ?? 'EN_CONTROL',
                     'estatus_control_label' => ($r->estatus_control ?? '') === 'SIN_CONTROL' ? 'Sin control' : 'En control',
-                    'vehiculos_restringidos' => $vehiculos,
                     'restricciones_medicas' => $texto,
                 ];
             }

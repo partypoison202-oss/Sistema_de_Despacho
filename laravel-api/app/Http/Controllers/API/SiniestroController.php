@@ -32,7 +32,6 @@ class SiniestroController extends Controller
     ];
 
     private const TIPOS_VIALES = ['ACCIDENTE', 'CHOQUE', 'ATROPELLADO'];
-    private const TIPOS_CRITICOS = [];
 
     private const ESTATUS_SEGUIMIENTO_VALIDOS = [
         'ABIERTO',
@@ -1507,6 +1506,9 @@ class SiniestroController extends Controller
     private function formatearSiniestroRegistrado(object $s, $fotosCol, $seguimientosCol): array
     {
         $tipo = strtoupper(trim((string) ($s->tipo_evento ?? 'ACCIDENTE')));
+        if ($tipo === 'PERCANCE') {
+            $tipo = 'CHOQUE';
+        }
         $fechaStr = $this->extraerFecha($s->fecha_evento ?? $s->created_at ?? null);
         $horaStr = $this->normalizarHora($s->hora_evento ?? null, $s->created_at ?? null);
 
@@ -1695,12 +1697,6 @@ class SiniestroController extends Controller
 
     private function clasificarCategoria(string $tipo): string
     {
-        if (in_array($tipo, self::TIPOS_CRITICOS, true)) {
-            return 'CODIGO_CRITICO';
-        }
-        if (in_array($tipo, self::TIPOS_VIALES, true)) {
-            return 'VIAL';
-        }
         return 'VIAL';
     }
 

@@ -37,7 +37,6 @@ const COLORES_DONA = {
   ACCIDENTE: '#2563eb',
   CHOQUE: '#ea580c',
   ATROPELLADO: '#b91c1c',
-  PERCANCE: '#601a2a',
   OTRO: '#64748b',
 };
 
@@ -45,7 +44,6 @@ const ETIQUETAS_DONA = {
   ACCIDENTE: 'Accidentes',
   CHOQUE: 'Percances',
   ATROPELLADO: 'Atropellamientos',
-  PERCANCE: 'Siniestro (Operación)',
   OTRO: 'Otros',
 };
 
@@ -113,9 +111,8 @@ function calcularRangoPreset(preset) {
 
 const RESUMEN_INICIAL = {
   total: 0,
+  total_general: 0,
   siniestros_viales: 0,
-  codigos_criticos: 0,
-  percances_operativos: 0,
 };
 
 const SERIES_INICIALES = {

@@ -121,9 +121,19 @@ function buildInitialForm(eventoEditar) {
   }
 
   const d = eventoEditar.detalle || {};
+  const obsRaw = String(d.observaciones || '');
+  let tipoOtroExtraido = '';
+  let obsLimpia = obsRaw;
+  if ((eventoEditar.tipo_evento || '').toUpperCase() === 'OTRO') {
+    const match = obsRaw.match(/^Tipo de siniestro:\s*(.+?)(?:\r?\n([\s\S]*))?$/i);
+    if (match) {
+      tipoOtroExtraido = match[1].trim();
+      obsLimpia = (match[2] || '').trim();
+    }
+  }
   return {
     tipo_evento: eventoEditar.tipo_evento || 'ACCIDENTE',
-    tipo_evento_otro: '',
+    tipo_evento_otro: tipoOtroExtraido,
     fecha_evento: (eventoEditar.fecha || hoy).slice(0, 10),
     hora_evento: eventoEditar.hora || '',
     unidad_id: eventoEditar.unidad_id ? String(eventoEditar.unidad_id) : '',
@@ -157,7 +167,7 @@ function buildInitialForm(eventoEditar) {
     estatus_legal: d.estatus_legal || '',
     asistencia_sitio: Array.isArray(d.asistencia_sitio) ? d.asistencia_sitio : [],
     estatus_seguimiento: eventoEditar.estatus_seguimiento || 'ABIERTO',
-    observaciones: d.observaciones || '',
+    observaciones: obsLimpia,
   };
 }
 
@@ -202,6 +212,18 @@ export default function ModalRegistroSiniestro({
       previews.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [previews]);
+
+  // Cerrar modal con Escape
+  useEffect(() => {
+    if (!abierto) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [abierto, onClose]);
 
   const unidadesFiltradas = useMemo(() => {
     const q = busqUnidad.trim().toLowerCase();

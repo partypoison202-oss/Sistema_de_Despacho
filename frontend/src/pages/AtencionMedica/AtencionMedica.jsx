@@ -31,6 +31,29 @@ function formatearFechaMX(iso) {
   return `${partes[2]}/${partes[1]}/${partes[0]}`;
 }
 
+function EstatusSwitch({ value, onChange }) {
+  return (
+    <div className="med-status-switch">
+      {ESTATUS_OPCIONES.map((op) => {
+        const activo = value === op.value;
+        return (
+          <button
+            key={op.value}
+            type="button"
+            className={`med-status-switch__btn ${
+              activo ? `active ${op.value === 'SIN_CONTROL' ? 'warn' : 'ok'}` : ''
+            }`}
+            onClick={() => onChange(op.value)}
+          >
+            <span className="med-dot" aria-hidden="true" />
+            {op.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function obtenerIniciales(nombre) {
   const partes = String(nombre || '')
     .trim()
@@ -186,6 +209,18 @@ export default function AtencionMedica() {
   useEffect(() => {
     cargarPacientes();
   }, [cargarPacientes]);
+
+  useEffect(() => {
+    if (!modalAgregarAbierto && !modalCitaAbierto) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setModalAgregarAbierto(false);
+        setModalCitaAbierto(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalAgregarAbierto, modalCitaAbierto]);
 
   const pacienteActivo = useMemo(
     () => pacientes.find((p) => p.id === pacienteActivoId) || null,
@@ -708,20 +743,6 @@ export default function AtencionMedica() {
                           </span>
                         </div>
                         <strong className="med-patient-card__name">{p.nombre}</strong>
-                        {(p.valoracion_periodica || p.valoracion_anual) && (
-                          <div className="med-card-tags">
-                            {p.valoracion_periodica && (
-                              <span className="med-tag med-tag--periodica">
-                                En buen control / controlado
-                              </span>
-                            )}
-                            {p.valoracion_anual && (
-                              <span className="med-tag med-tag--anual">
-                                Valoración anual
-                              </span>
-                            )}
-                          </div>
-                        )}
                         {p.restricciones_medicas && (
                           <span className="med-patient-card__hint">
                             {p.restricciones_medicas}
@@ -805,24 +826,7 @@ export default function AtencionMedica() {
                       {/* Estatus de control */}
                       <div className="med-block">
                         <span className="med-block__label">Estatus del paciente</span>
-                        <div className="med-status-switch">
-                          {ESTATUS_OPCIONES.map((op) => {
-                            const activo = estatusEdit === op.value;
-                            return (
-                              <button
-                                key={op.value}
-                                type="button"
-                                className={`med-status-switch__btn ${
-                                  activo ? `active ${op.value === 'SIN_CONTROL' ? 'warn' : 'ok'}` : ''
-                                }`}
-                                onClick={() => setEstatusEdit(op.value)}
-                              >
-                                <span className="med-dot" aria-hidden="true" />
-                                {op.label}
-                              </button>
-                            );
-                          })}
-                        </div>
+                        <EstatusSwitch value={estatusEdit} onChange={setEstatusEdit} />
                       </div>
 
                       {/* Observaciones generales del operador */}
@@ -1229,24 +1233,7 @@ export default function AtencionMedica() {
 
               <div className="med-block">
                 <span className="med-block__label">Estatus inicial</span>
-                <div className="med-status-switch">
-                  {ESTATUS_OPCIONES.map((op) => {
-                    const activo = nuevoEstatus === op.value;
-                    return (
-                      <button
-                        key={op.value}
-                        type="button"
-                        className={`med-status-switch__btn ${
-                          activo ? `active ${op.value === 'SIN_CONTROL' ? 'warn' : 'ok'}` : ''
-                        }`}
-                        onClick={() => setNuevoEstatus(op.value)}
-                      >
-                        <span className="med-dot" aria-hidden="true" />
-                        {op.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <EstatusSwitch value={nuevoEstatus} onChange={setNuevoEstatus} />
               </div>
 
               <label className="med-block">

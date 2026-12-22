@@ -22,7 +22,7 @@ class ConductorController extends Controller
         if (self::$columnsChecked) return;
         self::$columnsChecked = true;
 
-        if (\Illuminate\Support\Facades\Cache::has('conductores_cols_verified_v2')) {
+        if (\Illuminate\Support\Facades\Cache::has('conductores_cols_verified_v3')) {
             return;
         }
 
@@ -93,8 +93,28 @@ class ConductorController extends Controller
                         $table->date('fecha_reingreso')->nullable()->after('fecha_ingreso');
                     });
                 }
+                if (!Schema::hasColumn('conductores', 'fecha_contrato')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->date('fecha_contrato')->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'numero_empleado')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->string('numero_empleado', 50)->nullable();
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'validacion_rh_daf')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->boolean('validacion_rh_daf')->default(false);
+                    });
+                }
+                if (!Schema::hasColumn('conductores', 'capacitaciones_detalle')) {
+                    Schema::table('conductores', function (Blueprint $table) {
+                        $table->json('capacitaciones_detalle')->nullable();
+                    });
+                }
             }
-            \Illuminate\Support\Facades\Cache::put('conductores_cols_verified_v2', true, 86400);
+            \Illuminate\Support\Facades\Cache::put('conductores_cols_verified_v3', true, 86400);
         } catch (\Throwable $e) {
             // Manejo silencioso si las columnas ya existen o si el driver de DB rechaza DDL durante GET
         }
@@ -253,9 +273,10 @@ class ConductorController extends Controller
                     'amonestaciones', 'reconocimientos', 'condicionamientos_juridicos', 'condicionamientos_medicos',
                     'permutas', 'permisos', 'evaluacion', 'observaciones', 'numero_licencia', 'vigencia_licencia', 'sexo',
                     'fecha_nacimiento', 'telefono', 'referencia_1', 'referencia_2', 'fecha_ingreso', 'fecha_reingreso',
+                    'fecha_contrato', 'numero_empleado', 'validacion_rh_daf',
                     'amonestaciones_detalle', 'reconocimientos_detalle', 'permisos_detalle', 'permutas_detalle',
                     'accidentes_siniestros_detalle', 'faltas_detalle', 'retardos_detalle', 'descansos_detalle',
-                    'vacaciones_detalle', 'incapacidades_detalle', 'created_at', 'updated_at',
+                    'vacaciones_detalle', 'incapacidades_detalle', 'capacitaciones_detalle', 'created_at', 'updated_at',
                     DB::raw("CASE WHEN foto IS NOT NULL AND LENGTH(foto) > 0 THEN true ELSE false END as tiene_foto"),
                     DB::raw("CASE WHEN qr_documento IS NOT NULL AND LENGTH(qr_documento) > 0 THEN true ELSE false END as tiene_qr")
                 ];
@@ -436,6 +457,7 @@ class ConductorController extends Controller
                             $q->orWhereIn('siniestros.conductor_tarjeton', $candidatosTarj);
                         }
                     })
+                    ->whereNotIn('siniestros.tipo_evento', ['CODIGO_ROJO', 'CODIGO_AMBAR', 'CODIGO_NARANJA'])
                     ->orderBy('siniestros.fecha_evento', 'desc')
                     ->orderBy('siniestros.id', 'desc')
                     ->get();
@@ -448,7 +470,7 @@ class ConductorController extends Controller
                     ? DB::table('siniestros_seguimientos')->whereIn('siniestro_id', $sinIds)->orderBy('fecha', 'desc')->orderBy('id', 'desc')->get()->groupBy('siniestro_id')
                     : collect();
 
-                $conductor->siniestros_vinculados = $sinRows->map(function ($s) use ($fotosMap, $segMap) {
+                $vinculados = $sinRows->map(function ($s) use ($fotosMap, $segMap) {
                     $fotos = $fotosMap->get($s->id, collect())
                         ->map(fn ($f) => !empty($f->ruta_foto) ? asset('storage/' . $f->ruta_foto) : null)
                         ->filter()->values()->all();
@@ -494,6 +516,159 @@ class ConductorController extends Controller
                         'seguimientos' => $seguimientos,
                     ];
                 })->values()->all();
+
+                // Incluir percances operativos vinculados por tarjetón (Mesa de Control, Operación Actual e Historial)
+                $percancesVistos = [];
+                if (!empty($candidatosTarj)) {
+                    try {
+                        if (Schema::hasTable('plataforma_movimientos')) {
+                            $platPercances = DB::table('plataforma_movimientos')
+                                ->leftJoin('unidades', 'plataforma_movimientos.unidad_id', '=', 'unidades.id')
+                                ->select(
+                                    'plataforma_movimientos.id',
+                                    'plataforma_movimientos.created_at',
+                                    'plataforma_movimientos.ruta_asignada',
+                                    'plataforma_movimientos.motivo',
+                                    'unidades.numero_eco',
+                                    'unidades.tipo as tipo_unidad'
+                                )
+                                ->whereIn('plataforma_movimientos.tarjeton_asignado', $candidatosTarj)
+                                ->whereRaw('LOWER(plataforma_movimientos.estatus_nuevo) = ?', ['percance'])
+                                ->orderBy('plataforma_movimientos.created_at', 'desc')
+                                ->get();
+
+                            foreach ($platPercances as $pm) {
+                                $fechaStr = substr((string) ($pm->created_at ?? ''), 0, 10);
+                                $eco = $pm->numero_eco ?: 'S/N';
+                                $dedupe = $eco . '|' . $fechaStr;
+                                if (isset($percancesVistos[$dedupe])) continue;
+                                $percancesVistos[$dedupe] = true;
+
+                                $vinculados[] = [
+                                    'id' => 'plat-' . $pm->id,
+                                    'folio' => 'MC-' . str_pad((string) $pm->id, 4, '0', STR_PAD_LEFT),
+                                    'tipo_evento' => 'CHOQUE',
+                                    'fecha' => $fechaStr,
+                                    'hora' => substr((string) ($pm->created_at ?? ''), 11, 5) ?: null,
+                                    'unidad' => $eco,
+                                    'tipo_unidad' => $pm->tipo_unidad ?: 'SIN CLASIFICAR',
+                                    'ruta' => $pm->ruta_asignada ?: 'Sin ruta',
+                                    'ubicacion' => null,
+                                    'descripcion_hechos' => trim((string) ($pm->motivo ?? '')) ?: 'Percance operativo',
+                                    'responsabilidad' => 'PENDIENTE',
+                                    'estatus_seguimiento' => 'ABIERTO',
+                                    'observaciones' => $pm->motivo ?? null,
+                                    'fotos' => [],
+                                    'seguimientos' => [],
+                                ];
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        \Log::warning('ConductorController::show plataforma_movimientos percances: ' . $e->getMessage());
+                    }
+
+                    try {
+                        if (Schema::hasTable('informacion_operativa')) {
+                            $ioPercances = DB::table('informacion_operativa')
+                                ->leftJoin('unidades', 'informacion_operativa.unidad_id', '=', 'unidades.id')
+                                ->select(
+                                    'informacion_operativa.id',
+                                    'informacion_operativa.updated_at',
+                                    'informacion_operativa.fecha_registro',
+                                    'informacion_operativa.ruta',
+                                    'informacion_operativa.motivo_estatus',
+                                    'informacion_operativa.observaciones',
+                                    'unidades.numero_eco',
+                                    'unidades.tipo as tipo_unidad'
+                                )
+                                ->whereIn('informacion_operativa.numero_tarjeton', $candidatosTarj)
+                                ->whereRaw('LOWER(informacion_operativa.estatus) = ?', ['percance'])
+                                ->get();
+
+                            foreach ($ioPercances as $io) {
+                                $fechaStr = substr((string) ($io->fecha_registro ?? $io->updated_at ?? ''), 0, 10);
+                                $eco = $io->numero_eco ?: 'S/N';
+                                $dedupe = $eco . '|' . $fechaStr;
+                                if (isset($percancesVistos[$dedupe])) continue;
+                                $percancesVistos[$dedupe] = true;
+
+                                $motivo = trim((string) ($io->motivo_estatus ?? $io->observaciones ?? ''));
+                                $vinculados[] = [
+                                    'id' => 'io-' . $io->id,
+                                    'folio' => 'OP-' . str_pad((string) $io->id, 4, '0', STR_PAD_LEFT),
+                                    'tipo_evento' => 'CHOQUE',
+                                    'fecha' => $fechaStr,
+                                    'hora' => substr((string) ($io->updated_at ?? ''), 11, 5) ?: null,
+                                    'unidad' => $eco,
+                                    'tipo_unidad' => $io->tipo_unidad ?: 'SIN CLASIFICAR',
+                                    'ruta' => $io->ruta ?: 'Sin ruta',
+                                    'ubicacion' => null,
+                                    'descripcion_hechos' => $motivo !== '' ? $motivo : 'Percance operativo',
+                                    'responsabilidad' => 'PENDIENTE',
+                                    'estatus_seguimiento' => 'ABIERTO',
+                                    'observaciones' => $motivo !== '' ? $motivo : null,
+                                    'fotos' => [],
+                                    'seguimientos' => [],
+                                ];
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        \Log::warning('ConductorController::show informacion_operativa percances: ' . $e->getMessage());
+                    }
+
+                    try {
+                        if (Schema::hasTable('historial_operativo')) {
+                            $histPercances = DB::table('historial_operativo')
+                                ->leftJoin('unidades', 'historial_operativo.unidad_id', '=', 'unidades.id')
+                                ->select(
+                                    'historial_operativo.id',
+                                    'historial_operativo.fecha_historial',
+                                    'historial_operativo.created_at',
+                                    'historial_operativo.ruta',
+                                    'historial_operativo.motivo_estatus',
+                                    'unidades.numero_eco',
+                                    'unidades.tipo as tipo_unidad'
+                                )
+                                ->whereIn('historial_operativo.numero_tarjeton', $candidatosTarj)
+                                ->whereRaw('LOWER(historial_operativo.estatus) = ?', ['percance'])
+                                ->orderBy('historial_operativo.fecha_historial', 'desc')
+                                ->orderBy('historial_operativo.id', 'desc')
+                                ->get();
+
+                            foreach ($histPercances as $h) {
+                                $fechaStr = substr((string) ($h->fecha_historial ?? $h->created_at ?? ''), 0, 10);
+                                $eco = $h->numero_eco ?: 'S/N';
+                                $dedupe = $eco . '|' . $fechaStr;
+                                if (isset($percancesVistos[$dedupe])) continue;
+                                $percancesVistos[$dedupe] = true;
+
+                                $motivo = trim((string) ($h->motivo_estatus ?? ''));
+                                $vinculados[] = [
+                                    'id' => 'hist-' . $h->id,
+                                    'folio' => 'HO-' . str_pad((string) $h->id, 4, '0', STR_PAD_LEFT),
+                                    'tipo_evento' => 'CHOQUE',
+                                    'fecha' => $fechaStr,
+                                    'hora' => substr((string) ($h->created_at ?? ''), 11, 5) ?: null,
+                                    'unidad' => $eco,
+                                    'tipo_unidad' => $h->tipo_unidad ?: 'SIN CLASIFICAR',
+                                    'ruta' => $h->ruta ?: 'Sin ruta',
+                                    'ubicacion' => null,
+                                    'descripcion_hechos' => $motivo !== '' ? $motivo : 'Percance operativo',
+                                    'responsabilidad' => 'PENDIENTE',
+                                    'estatus_seguimiento' => 'CERRADO',
+                                    'observaciones' => $motivo !== '' ? $motivo : null,
+                                    'fotos' => [],
+                                    'seguimientos' => [],
+                                ];
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        \Log::warning('ConductorController::show historial_operativo percances: ' . $e->getMessage());
+                    }
+                }
+
+                usort($vinculados, fn ($a, $b) => strcmp((string) ($b['fecha'] ?? ''), (string) ($a['fecha'] ?? '')));
+                $conductor->siniestros_vinculados = $vinculados;
             } else {
                 $conductor->siniestros_vinculados = [];
             }
@@ -501,7 +676,445 @@ class ConductorController extends Controller
             $conductor->siniestros_vinculados = [];
         }
 
+        // Adjuntar información del módulo de Atención Médica (estatus, restricciones, monitoreo y próxima cita)
+        try {
+            if (Schema::hasTable('atencion_medica_pacientes')) {
+                $pacienteMed = DB::table('atencion_medica_pacientes')
+                    ->where('conductor_id', $conductor->id)
+                    ->first();
+
+                if ($pacienteMed) {
+                    $estatusCtrl = strtoupper(trim((string) ($pacienteMed->estatus_control ?? 'EN_CONTROL')));
+                    $hoyMed = \Carbon\Carbon::now('America/Mexico_City')->toDateString();
+
+                    $proximaCita = null;
+                    $citasMed = [];
+                    if (Schema::hasTable('atencion_medica_citas')) {
+                        $proximaRow = DB::table('atencion_medica_citas')
+                            ->where('paciente_id', $pacienteMed->id)
+                            ->where('fecha_cita', '>=', $hoyMed)
+                            ->where('estatus_cita', 'PROGRAMADA')
+                            ->orderBy('fecha_cita', 'asc')
+                            ->orderBy('hora_cita', 'asc')
+                            ->first();
+
+                        if ($proximaRow) {
+                            $proximaCita = [
+                                'id' => (int) $proximaRow->id,
+                                'fecha_cita' => (string) $proximaRow->fecha_cita,
+                                'hora_cita' => $proximaRow->hora_cita ? (string) $proximaRow->hora_cita : '',
+                                'motivo' => trim((string) ($proximaRow->motivo ?? '')),
+                            ];
+                        }
+
+                        $citasMed = DB::table('atencion_medica_citas')
+                            ->where('paciente_id', $pacienteMed->id)
+                            ->orderBy('fecha_cita', 'desc')
+                            ->orderBy('id', 'desc')
+                            ->limit(10)
+                            ->get()
+                            ->map(fn ($c) => [
+                                'id' => (int) $c->id,
+                                'fecha_cita' => (string) $c->fecha_cita,
+                                'hora_cita' => $c->hora_cita ? (string) $c->hora_cita : '',
+                                'motivo' => trim((string) ($c->motivo ?? '')),
+                                'estatus_cita' => (string) ($c->estatus_cita ?? 'PROGRAMADA'),
+                            ])->values()->all();
+                    }
+
+                    $seguimientosMed = [];
+                    if (Schema::hasTable('atencion_medica_seguimientos')) {
+                        $seguimientosMed = DB::table('atencion_medica_seguimientos')
+                            ->where('paciente_id', $pacienteMed->id)
+                            ->orderBy('fecha_registro', 'desc')
+                            ->orderBy('id', 'desc')
+                            ->limit(10)
+                            ->get()
+                            ->map(fn ($sg) => [
+                                'id' => (int) $sg->id,
+                                'fecha_registro' => (string) $sg->fecha_registro,
+                                'estatus_control' => strtoupper(trim((string) ($sg->estatus_control ?? 'EN_CONTROL'))),
+                                'nota_evolucion' => (string) $sg->nota_evolucion,
+                                'registrado_por' => $sg->registrado_por ?? null,
+                            ])->values()->all();
+                    }
+
+                    $conductor->atencion_medica = [
+                        'paciente_id' => (int) $pacienteMed->id,
+                        'estatus_control' => $estatusCtrl,
+                        'estatus_control_label' => $estatusCtrl === 'SIN_CONTROL' ? 'Sin control' : 'En control',
+                        'restricciones_medicas' => trim((string) ($pacienteMed->restricciones_medicas ?? '')),
+                        'proxima_cita' => $proximaCita,
+                        'ultimo_seguimiento' => $seguimientosMed[0] ?? null,
+                        'seguimientos' => $seguimientosMed,
+                        'citas' => $citasMed,
+                    ];
+                } else {
+                    $conductor->atencion_medica = null;
+                }
+            } else {
+                $conductor->atencion_medica = null;
+            }
+        } catch (\Throwable $e) {
+            $conductor->atencion_medica = null;
+        }
+
+        // Calcular horas laboradas en solo lectura cruzando historial_operativo e informacion_operativa
+        $conductor->horas_trabajadas_resumen = $this->calcularHorasTrabajadasConductor($conductor->tarjeton);
+
         return response()->json($conductor);
+    }
+
+    /**
+     * Convierte una cadena de hora (24h o 12h AM/PM) a minutos transcurridos desde medianoche.
+     * Retorna null si la cadena está vacía o no tiene un formato de hora válido.
+     */
+    private function parsearHoraAMinutos($horaRaw): ?int
+    {
+        if (empty($horaRaw)) {
+            return null;
+        }
+
+        $str = trim((string) $horaRaw);
+        $upper = strtoupper($str);
+        $esPM = str_contains($upper, 'P.M') || str_contains($upper, 'PM');
+        $esAM = str_contains($upper, 'A.M') || str_contains($upper, 'AM');
+
+        // Normalizar separadores (ej. "09 58 09 A.M." -> "09:58:09")
+        $limpia = preg_replace('/[^0-9: ]/', '', $str);
+        $limpia = trim((string) preg_replace('/\s+/', ':', trim((string) $limpia)), ':');
+
+        if (!preg_match('/^(\d{1,2}):(\d{2})(?::(\d{2}))?/', $limpia, $m)) {
+            return null;
+        }
+
+        $horas = (int) $m[1];
+        $minutos = (int) $m[2];
+
+        if ($esPM && $horas < 12) {
+            $horas += 12;
+        } elseif ($esAM && $horas === 12) {
+            $horas = 0;
+        }
+
+        if ($horas < 0 || $horas > 23 || $minutos < 0 || $minutos > 59) {
+            return null;
+        }
+
+        return ($horas * 60) + $minutos;
+    }
+
+    /**
+     * Normaliza un número de tarjetón quitando sufijos de baja y ceros a la izquierda para comparación.
+     */
+    private function normalizarTarjetonParaHoras($tarjeton): string
+    {
+        $base = trim(explode('_BAJA_', (string) ($tarjeton ?? ''))[0]);
+        if ($base === '') {
+            return '';
+        }
+        return ctype_digit($base) ? (ltrim($base, '0') ?: '0') : strtoupper($base);
+    }
+
+    /**
+     * Calcula las horas laboradas reales del conductor en modo SOLO LECTURA (sin alterar BD).
+     * Regla operativa:
+     *  - Titular (numero_tarjeton): inicia en hora_real_salida_patio y termina en relevo_hora (si hubo relevo)
+     *    o en hora_desincorporacion / hora_encierro si no hubo relevo.
+     *  - Relevo (relevo_tarjeton): inicia en relevo_hora y termina en hora_desincorporacion / hora_encierro.
+     * Solo se contabilizan jornadas cerradas que tengan hora de inicio y hora de fin válidas.
+     */
+    private function calcularHorasTrabajadasConductor($tarjeton): array
+    {
+        $metaMensualProgramada = 240;
+        $resumenVacio = [
+            'trabajadas_dia' => 0,
+            'trabajadas_quincena' => 0,
+            'trabajadas_mes' => 0,
+            'programadas_mes' => $metaMensualProgramada,
+            'porcentaje_mes' => 0,
+            'ultima_jornada_horas' => 0,
+            'ultima_jornada_fecha' => null,
+            'semanal_horas' => 0,
+            'promedio_dia_en_dia' => 0,
+            'promedio_dia_quincena' => 0,
+            'promedio_dia_horas' => 0,
+            'dias_operados_dia' => 0,
+            'dias_operados_quincena' => 0,
+            'dias_operados_mes' => 0,
+            'total_historico_horas' => 0,
+            'jornadas_cerradas_total' => 0,
+            'jornadas_recientes' => [],
+        ];
+
+        $tarjetonNorm = $this->normalizarTarjetonParaHoras($tarjeton);
+        if ($tarjetonNorm === '') {
+            return $resumenVacio;
+        }
+
+        $tarjetonBase = trim(explode('_BAJA_', (string) ($tarjeton ?? ''))[0]);
+        $candidatos = array_values(array_unique(array_filter([
+            $tarjetonBase,
+            ltrim($tarjetonBase, '0'),
+            ctype_digit($tarjetonBase) ? str_pad($tarjetonBase, 4, '0', STR_PAD_LEFT) : null,
+        ])));
+
+        if (empty($candidatos)) {
+            return $resumenVacio;
+        }
+
+        try {
+            $hoy = Carbon::today('America/Mexico_City');
+            $hoyFechaStr = $hoy->toDateString();
+            $inicioMes = $hoy->copy()->startOfMonth()->toDateString();
+            // Quincena en curso: 1 al 15 o 16 al fin de mes
+            $inicioQuincena = $hoy->day <= 15
+                ? $hoy->copy()->startOfMonth()->toDateString()
+                : $hoy->copy()->day(16)->toDateString();
+            $finQuincena = $hoy->day <= 15
+                ? $hoy->copy()->day(15)->toDateString()
+                : $hoy->copy()->endOfMonth()->toDateString();
+            $inicioSemana = $hoy->copy()->startOfWeek(Carbon::MONDAY)->toDateString();
+            $finSemana = $hoy->copy()->endOfWeek(Carbon::SUNDAY)->toDateString();
+
+            $agrupadoDiaUnidad = [];
+
+            // 1. Consultar historial_operativo únicamente para las fechas/unidades donde participó el conductor
+            if (Schema::hasTable('historial_operativo')) {
+                $participaciones = DB::table('historial_operativo')
+                    ->select('fecha_historial', 'unidad_id')
+                    ->where(function ($q) use ($candidatos) {
+                        $q->whereIn('numero_tarjeton', $candidatos)
+                          ->orWhereIn('relevo_tarjeton', $candidatos);
+                    })
+                    ->distinct()
+                    ->get();
+
+                if ($participaciones->isNotEmpty()) {
+                    $fechas = $participaciones->pluck('fecha_historial')->unique()->values()->all();
+                    $unidades = $participaciones->pluck('unidad_id')->unique()->values()->all();
+                    $paresValidos = [];
+                    foreach ($participaciones as $p) {
+                        $paresValidos[$p->fecha_historial . '_' . $p->unidad_id] = true;
+                    }
+
+                    $registrosHist = DB::table('historial_operativo')
+                        ->leftJoin('unidades', 'historial_operativo.unidad_id', '=', 'unidades.id')
+                        ->select(
+                            'historial_operativo.fecha_historial',
+                            'historial_operativo.unidad_id',
+                            'historial_operativo.momento',
+                            'historial_operativo.numero_tarjeton',
+                            'historial_operativo.hora_real_salida_patio',
+                            'historial_operativo.relevo_tarjeton',
+                            'historial_operativo.relevo_hora',
+                            'historial_operativo.hora_desincorporacion',
+                            'historial_operativo.hora_encierro',
+                            'unidades.numero_eco as unidad_eco'
+                        )
+                        ->whereIn('historial_operativo.fecha_historial', $fechas)
+                        ->whereIn('historial_operativo.unidad_id', $unidades)
+                        ->orderBy('historial_operativo.id', 'asc')
+                        ->get();
+
+                    foreach ($registrosHist as $r) {
+                        $clave = $r->fecha_historial . '_' . $r->unidad_id;
+                        if (!isset($paresValidos[$clave])) {
+                            continue;
+                        }
+                        if (!isset($agrupadoDiaUnidad[$clave])) {
+                            $agrupadoDiaUnidad[$clave] = [
+                                'fecha' => substr((string) $r->fecha_historial, 0, 10),
+                                'unidad' => $r->unidad_eco ?: ('U-' . $r->unidad_id),
+                                'titular' => null,
+                                'hora_real_salida' => null,
+                                'relevo' => null,
+                                'relevo_hora' => null,
+                                'hora_cierre' => null,
+                            ];
+                        }
+
+                        if (!empty($r->numero_tarjeton)) {
+                            $agrupadoDiaUnidad[$clave]['titular'] = $r->numero_tarjeton;
+                        }
+                        if (!empty($r->hora_real_salida_patio)) {
+                            $agrupadoDiaUnidad[$clave]['hora_real_salida'] = $r->hora_real_salida_patio;
+                        }
+                        if (!empty($r->relevo_tarjeton)) {
+                            $agrupadoDiaUnidad[$clave]['relevo'] = $r->relevo_tarjeton;
+                        }
+                        if (!empty($r->relevo_hora)) {
+                            $agrupadoDiaUnidad[$clave]['relevo_hora'] = $r->relevo_hora;
+                        }
+                        if (!empty($r->hora_desincorporacion)) {
+                            $agrupadoDiaUnidad[$clave]['hora_cierre'] = $r->hora_desincorporacion;
+                        }
+                        if (!empty($r->hora_encierro)) {
+                            $agrupadoDiaUnidad[$clave]['hora_cierre'] = $r->hora_encierro;
+                        }
+                    }
+                }
+            }
+
+            // 2. Complementar con la operación viva del día actual en informacion_operativa (si aplica)
+            if (Schema::hasTable('informacion_operativa')) {
+                $hoyStr = $hoy->toDateString();
+                $registrosHoy = DB::table('informacion_operativa')
+                    ->leftJoin('unidades', 'informacion_operativa.unidad_id', '=', 'unidades.id')
+                    ->select(
+                        'informacion_operativa.unidad_id',
+                        'informacion_operativa.numero_tarjeton',
+                        'informacion_operativa.hora_real_salida_patio',
+                        'informacion_operativa.relevo_tarjeton',
+                        'informacion_operativa.relevo_hora',
+                        'informacion_operativa.hora_desincorporacion',
+                        'informacion_operativa.hora_encierro',
+                        'unidades.numero_eco as unidad_eco'
+                    )
+                    ->where(function ($q) use ($candidatos) {
+                        $q->whereIn('informacion_operativa.numero_tarjeton', $candidatos)
+                          ->orWhereIn('informacion_operativa.relevo_tarjeton', $candidatos);
+                    })
+                    ->get();
+
+                foreach ($registrosHoy as $r) {
+                    $clave = $hoyStr . '_' . $r->unidad_id;
+                    if (!isset($agrupadoDiaUnidad[$clave])) {
+                        $agrupadoDiaUnidad[$clave] = [
+                            'fecha' => $hoyStr,
+                            'unidad' => $r->unidad_eco ?: ('U-' . $r->unidad_id),
+                            'titular' => $r->numero_tarjeton ?: null,
+                            'hora_real_salida' => $r->hora_real_salida_patio ?: null,
+                            'relevo' => $r->relevo_tarjeton ?: null,
+                            'relevo_hora' => $r->relevo_hora ?: null,
+                            'hora_cierre' => $r->hora_encierro ?: ($r->hora_desincorporacion ?: null),
+                        ];
+                    } else {
+                        if (empty($agrupadoDiaUnidad[$clave]['hora_real_salida']) && !empty($r->hora_real_salida_patio)) {
+                            $agrupadoDiaUnidad[$clave]['hora_real_salida'] = $r->hora_real_salida_patio;
+                        }
+                        if (empty($agrupadoDiaUnidad[$clave]['relevo']) && !empty($r->relevo_tarjeton)) {
+                            $agrupadoDiaUnidad[$clave]['relevo'] = $r->relevo_tarjeton;
+                        }
+                        if (empty($agrupadoDiaUnidad[$clave]['relevo_hora']) && !empty($r->relevo_hora)) {
+                            $agrupadoDiaUnidad[$clave]['relevo_hora'] = $r->relevo_hora;
+                        }
+                        if (empty($agrupadoDiaUnidad[$clave]['hora_cierre'])) {
+                            $agrupadoDiaUnidad[$clave]['hora_cierre'] = $r->hora_encierro ?: ($r->hora_desincorporacion ?: null);
+                        }
+                    }
+                }
+            }
+
+            // 3. Evaluar cada participación y sumar únicamente jornadas cerradas válidas
+            $jornadas = [];
+            foreach ($agrupadoDiaUnidad as $item) {
+                $minSalida = $this->parsearHoraAMinutos($item['hora_real_salida']);
+                $minRelevo = $this->parsearHoraAMinutos($item['relevo_hora']);
+                $minCierre = $this->parsearHoraAMinutos($item['hora_cierre']);
+
+                $titularNorm = $this->normalizarTarjetonParaHoras($item['titular']);
+                $relevoNorm = $this->normalizarTarjetonParaHoras($item['relevo']);
+
+                // Caso A: El conductor operó como Titular (Salida real de patio -> Relevo o Encierro/Desincorporación)
+                if ($titularNorm === $tarjetonNorm && $minSalida !== null) {
+                    $tieneRelevo = ($relevoNorm !== '' && $minRelevo !== null && $minRelevo > $minSalida);
+                    $minFin = $tieneRelevo ? $minRelevo : ($minCierre !== null && $minCierre > $minSalida ? $minCierre : null);
+                    if ($minFin !== null) {
+                        $horas = round(($minFin - $minSalida) / 60, 2);
+                        if ($horas > 0 && $horas <= 20) {
+                            $jornadas[] = [
+                                'fecha' => $item['fecha'],
+                                'unidad' => $item['unidad'],
+                                'rol' => 'Titular',
+                                'hora_inicio' => substr((string) $item['hora_real_salida'], 0, 5),
+                                'hora_fin' => substr((string) ($tieneRelevo ? $item['relevo_hora'] : $item['hora_cierre']), 0, 5),
+                                'tipo_cierre' => $tieneRelevo ? 'Relevo T6' : 'Encierro / Desincorp.',
+                                'horas' => $horas,
+                            ];
+                        }
+                    }
+                }
+
+                // Caso B: El conductor entró como Relevo (Hora relevo -> Encierro/Desincorporación)
+                if ($relevoNorm === $tarjetonNorm && $minRelevo !== null && $minCierre !== null && $minCierre > $minRelevo) {
+                    $horas = round(($minCierre - $minRelevo) / 60, 2);
+                    if ($horas > 0 && $horas <= 20) {
+                        $jornadas[] = [
+                            'fecha' => $item['fecha'],
+                            'unidad' => $item['unidad'],
+                            'rol' => 'Relevo',
+                            'hora_inicio' => substr((string) $item['relevo_hora'], 0, 5),
+                            'hora_fin' => substr((string) $item['hora_cierre'], 0, 5),
+                            'tipo_cierre' => 'Encierro / Desincorp.',
+                            'horas' => $horas,
+                        ];
+                    }
+                }
+            }
+
+            // Ordenar jornadas de la más reciente a la más antigua
+            usort($jornadas, fn ($a, $b) => strcmp($b['fecha'], $a['fecha']));
+
+            $trabajadasDia = 0.0;
+            $trabajadasQuincena = 0.0;
+            $trabajadasMes = 0.0;
+            $semanalHoras = 0.0;
+            $totalHistorico = 0.0;
+            $diasDia = [];
+            $diasQuincena = [];
+            $diasMes = [];
+
+            foreach ($jornadas as $j) {
+                $totalHistorico += $j['horas'];
+                if ($j['fecha'] === $hoyFechaStr) {
+                    $trabajadasDia += $j['horas'];
+                    $diasDia[$j['fecha']] = true;
+                }
+                if ($j['fecha'] >= $inicioQuincena && $j['fecha'] <= $finQuincena) {
+                    $trabajadasQuincena += $j['horas'];
+                    $diasQuincena[$j['fecha']] = true;
+                }
+                if ($j['fecha'] >= $inicioMes) {
+                    $trabajadasMes += $j['horas'];
+                    $diasMes[$j['fecha']] = true;
+                }
+                if ($j['fecha'] >= $inicioSemana && $j['fecha'] <= $finSemana) {
+                    $semanalHoras += $j['horas'];
+                }
+            }
+
+            $diasOperadosDia = count($diasDia);
+            $diasOperadosQuincena = count($diasQuincena);
+            $diasOperadosMes = count($diasMes);
+            $ultimaJornada = $jornadas[0] ?? null;
+            $trabajadasDiaRed = round($trabajadasDia, 1);
+            $trabajadasQuincenaRed = round($trabajadasQuincena, 1);
+            $trabajadasMesRed = round($trabajadasMes, 1);
+
+            return [
+                'trabajadas_dia' => $trabajadasDiaRed,
+                'trabajadas_quincena' => $trabajadasQuincenaRed,
+                'trabajadas_mes' => $trabajadasMesRed,
+                'programadas_mes' => $metaMensualProgramada,
+                'porcentaje_mes' => $metaMensualProgramada > 0 ? (int) round(($trabajadasMesRed / $metaMensualProgramada) * 100) : 0,
+                'ultima_jornada_horas' => $ultimaJornada ? round($ultimaJornada['horas'], 1) : 0,
+                'ultima_jornada_fecha' => $ultimaJornada ? $ultimaJornada['fecha'] : null,
+                'semanal_horas' => round($semanalHoras, 1),
+                'promedio_dia_en_dia' => $diasOperadosDia > 0 ? round($trabajadasDia / $diasOperadosDia, 1) : 0,
+                'promedio_dia_quincena' => $diasOperadosQuincena > 0 ? round($trabajadasQuincena / $diasOperadosQuincena, 1) : 0,
+                'promedio_dia_horas' => $diasOperadosMes > 0 ? round($trabajadasMes / $diasOperadosMes, 1) : 0,
+                'dias_operados_dia' => $diasOperadosDia,
+                'dias_operados_quincena' => $diasOperadosQuincena,
+                'dias_operados_mes' => $diasOperadosMes,
+                'total_historico_horas' => round($totalHistorico, 1),
+                'jornadas_cerradas_total' => count($jornadas),
+                'jornadas_recientes' => array_slice($jornadas, 0, 35),
+            ];
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Error calculando horas trabajadas del conductor: ' . $e->getMessage());
+            return $resumenVacio;
+        }
     }
 
     /**
@@ -557,6 +1170,9 @@ class ConductorController extends Controller
                     'fecha_nacimiento' => $conductor->fecha_nacimiento,
                     'fecha_ingreso' => $conductor->fecha_ingreso,
                     'fecha_reingreso' => $conductor->fecha_reingreso,
+                    'fecha_contrato' => $conductor->fecha_contrato,
+                    'numero_empleado' => $conductor->numero_empleado ? mb_strtoupper((string)$conductor->numero_empleado, 'UTF-8') : null,
+                    'validacion_rh_daf' => (bool) ($conductor->validacion_rh_daf ?? false),
                     'referencia_1' => $conductor->referencia_1 ? mb_strtoupper((string)$conductor->referencia_1, 'UTF-8') : null,
                     'referencia_2' => $conductor->referencia_2 ? mb_strtoupper((string)$conductor->referencia_2, 'UTF-8') : null,
                 ],
@@ -593,6 +1209,9 @@ class ConductorController extends Controller
             'vigencia_licencia' => 'nullable|date',
             'vencimiento_licencia' => 'nullable|date',
             'numero_licencia' => 'nullable|string|max:50',
+            'fecha_contrato' => 'nullable|date',
+            'numero_empleado' => 'nullable|string|max:50',
+            'validacion_rh_daf' => 'nullable|boolean',
             'telefono' => 'nullable|string|digits:10',
             'sexo' => 'required|string|in:Masculino,Femenino'
         ]);
@@ -606,6 +1225,9 @@ class ConductorController extends Controller
         $vigenciaLicencia = $request->vigencia_licencia ?? $request->vencimiento_licencia ?? null;
         $expedicionTarjeton = $request->expedicion_tarjeton ?: null;
         $vencimientoTarjeton = $request->vencimiento_tarjeton ?: null;
+        $fechaContrato = $request->fecha_contrato ?: null;
+        $numeroEmpleado = $request->filled('numero_empleado') ? mb_strtoupper(trim((string) $request->numero_empleado), 'UTF-8') : null;
+        $validacionRhDaf = $request->has('validacion_rh_daf') ? $request->boolean('validacion_rh_daf') : false;
 
         if (!empty($tarjetonInput)) {
             // Normalizar a mínimo 4 dígitos si es puramente numérico
@@ -643,6 +1265,9 @@ class ConductorController extends Controller
                 $conductor->telefono = $request->telefono ?? $conductor->telefono;
                 $conductor->referencia_1 = $ref1 ?? $conductor->referencia_1;
                 $conductor->referencia_2 = $ref2 ?? $conductor->referencia_2;
+                $conductor->fecha_contrato = $fechaContrato ?? $conductor->fecha_contrato;
+                $conductor->numero_empleado = $numeroEmpleado ?? $conductor->numero_empleado;
+                $conductor->validacion_rh_daf = $request->has('validacion_rh_daf') ? $validacionRhDaf : (bool) ($conductor->validacion_rh_daf ?? false);
                 
                 // Conservar la fecha de ingreso original y registrar la nueva fecha como fecha de reingreso
                 if (empty($conductor->fecha_ingreso)) {
@@ -667,6 +1292,7 @@ class ConductorController extends Controller
                 $conductor->descansos_detalle = [];
                 $conductor->vacaciones_detalle = [];
                 $conductor->incapacidades_detalle = [];
+                $conductor->capacitaciones_detalle = [];
                 $conductor->condicionamientos_medicos = null;
                 $conductor->condicionamientos_juridicos = null;
                 $conductor->observaciones = null;
@@ -734,8 +1360,12 @@ class ConductorController extends Controller
             'referencia_1' => $ref1,
             'referencia_2' => $ref2,
             'fecha_ingreso' => $request->fecha_ingreso ?? null,
+            'fecha_contrato' => $fechaContrato,
+            'numero_empleado' => $numeroEmpleado,
+            'validacion_rh_daf' => $validacionRhDaf,
             'amonestaciones_detalle' => [],
             'reconocimientos_detalle' => [],
+            'capacitaciones_detalle' => [],
             'condicionamientos_medicos' => null,
         ]);
 
@@ -791,12 +1421,16 @@ class ConductorController extends Controller
             'referencia_2' => 'sometimes|nullable|string|max:200',
             'fecha_ingreso' => 'sometimes|nullable|date',
             'fecha_reingreso' => 'sometimes|nullable|date',
+            'fecha_contrato' => 'sometimes|nullable|date',
+            'numero_empleado' => 'sometimes|nullable|string|max:50',
+            'validacion_rh_daf' => 'sometimes|nullable|boolean',
             'amonestaciones_detalle' => 'sometimes|array',
             'reconocimientos_detalle' => 'sometimes|array',
             'permisos_detalle' => 'sometimes|array',
             'permutas_detalle' => 'sometimes|array',
             'accidentes_siniestros_detalle' => 'sometimes|array',
-            'retardos_detalle' => 'sometimes|array'
+            'retardos_detalle' => 'sometimes|array',
+            'capacitaciones_detalle' => 'sometimes|nullable|array'
         ]);
 
         if ($request->has('nombres')) {
@@ -888,25 +1522,49 @@ class ConductorController extends Controller
             'referencia_2',
             'fecha_ingreso',
             'fecha_reingreso',
+            'fecha_contrato',
+            'numero_empleado',
+            'validacion_rh_daf',
             'condicionamientos_medicos',
             'amonestaciones_detalle',
             'reconocimientos_detalle',
             'permisos_detalle',
             'permutas_detalle',
             'accidentes_siniestros_detalle',
-            'retardos_detalle'
+            'retardos_detalle',
+            'capacitaciones_detalle'
         ];
 
         foreach ($kardexFields as $field) {
             if ($request->has($field)) {
                 $val = $request->$field;
-                if (in_array($field, ['referencia_1', 'referencia_2', 'numero_licencia']) && is_string($val)) {
+                if (in_array($field, ['referencia_1', 'referencia_2', 'numero_licencia', 'numero_empleado']) && is_string($val)) {
                     $val = trim($val);
                     $val = $val !== '' ? mb_strtoupper($val, 'UTF-8') : null;
-                } elseif (in_array($field, ['expedicion_tarjeton', 'vencimiento_tarjeton', 'vigencia_licencia', 'fecha_nacimiento', 'fecha_ingreso', 'fecha_reingreso']) && $val === '') {
+                } elseif (in_array($field, ['expedicion_tarjeton', 'vencimiento_tarjeton', 'vigencia_licencia', 'fecha_nacimiento', 'fecha_ingreso', 'fecha_reingreso', 'fecha_contrato']) && $val === '') {
                     $val = null;
+                } elseif ($field === 'validacion_rh_daf') {
+                    $val = filter_var($val, FILTER_VALIDATE_BOOLEAN);
                 }
                 $conductor->$field = $val;
+            }
+        }
+        if ($request->has('capacitaciones_detalle')) {
+            $caps = is_array($request->capacitaciones_detalle) ? $request->capacitaciones_detalle : [];
+            $fechasValidas = [];
+            foreach ($caps as $cap) {
+                if (is_array($cap) && !empty($cap['fecha'])) {
+                    $fStr = substr((string) $cap['fecha'], 0, 10);
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $fStr)) {
+                        $fechasValidas[] = $fStr;
+                    }
+                }
+            }
+            if (!empty($fechasValidas)) {
+                rsort($fechasValidas);
+                $conductor->ultima_capacitacion = $fechasValidas[0];
+            } elseif (!$request->has('ultima_capacitacion')) {
+                $conductor->ultima_capacitacion = null;
             }
         }
         if (!$request->has('vigencia_licencia') && $request->has('vencimiento_licencia')) {
@@ -2987,6 +3645,9 @@ class ConductorController extends Controller
                     'telefono' => $conductor->telefono,
                     'fecha_ingreso' => $conductor->fecha_ingreso,
                     'fecha_reingreso' => $conductor->fecha_reingreso,
+                    'fecha_contrato' => $conductor->fecha_contrato,
+                    'numero_empleado' => $conductor->numero_empleado,
+                    'validacion_rh_daf' => (bool) ($conductor->validacion_rh_daf ?? false),
                     'inhabilitacion_info' => $conductor->evaluarInhabilitacionFaltas(),
                 ],
                 'rango' => [
