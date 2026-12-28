@@ -27,7 +27,7 @@ export const CALENDARIO_FESTIVIDADES = [
     id: 'navidad',
     nombre: 'Temporada Navideña',
     inicio: '12-01',
-    fin: '01-02', // Visible hasta el 2 de enero; se quita en automático el 3 de enero
+    fin: '01-04', // Visible hasta el 4 de enero; se quita en automático el 5 de enero
     habilitada: true,
   },
   {
