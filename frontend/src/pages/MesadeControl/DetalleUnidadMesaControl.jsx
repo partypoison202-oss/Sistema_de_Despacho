@@ -18,6 +18,7 @@ import API_BASE from '../../config/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import CONDUCTORES from '../../data/conductores';
 import Swal from 'sweetalert2';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 import { AuthContext } from '../../context/AuthContext';
 
 const ALIMENTADORAS = ['zafiro', 'vagoneta', 'orion'];
@@ -896,7 +897,7 @@ export default function DetalleUnidadMesaControl() {
     try {
       const token = getToken();
       if (!token) return;
-      const today = new Date().toISOString().split('T')[0];
+      const today = getFechaActualLocal();
       const res = await fetch(`${API_BASE}/api/checklists?period=daily&date=${today}&economico=${ecoNumber}`, {
         headers: { Authorization: `Bearer ${token}` },
       });

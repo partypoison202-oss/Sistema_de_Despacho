@@ -13,6 +13,7 @@ import { generarPDFChecklist } from '../../utils/generarPDFChecklist';
 import AppleDatePicker from '../Mantenimiento/components/AppleDatePicker';
 import HistorialSearchBar from '../Historial/HistorialSearchBar';
 import LoaderBusAcotma from '../../components/PantallaCarga/LoaderBusAcotma';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 
 
 // ── Íconos ────────────────────────────────────────────────────────────────────
@@ -318,7 +319,7 @@ export default function HistorialCheckList() {
     const filterEconomico = queryParams.get('economico');
 
     const [period, setPeriod] = useState('daily');
-    const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+    const [selectedDate, setSelectedDate] = useState(getFechaActualLocal());
     const [checklists, setChecklists] = useState([]);
     const [cargando, setCargando] = useState(true);
     const [downloadingId, setDownloadingId] = useState(null);
@@ -453,7 +454,7 @@ export default function HistorialCheckList() {
                 heightLeft -= (pdfHeight - (margin * 2));
             }
 
-            pdf.save(`Historial_Checklist_${new Date().toISOString().slice(0, 10)}.pdf`);
+            pdf.save(`Historial_Checklist_${getFechaActualLocal()}.pdf`);
 
             Swal.fire({
                 icon: 'success',

@@ -1244,7 +1244,7 @@ export default function CargaExcel({ isPasteles = false }) {
         didOpen: () => Swal.showLoading(),
       });
 
-      const fecha = new Date().toISOString().split('T')[0];
+      const fecha = getFechaActualLocal();
       const pdfBase64 = await generarPDFProgramacion();
 
       const res = await fetch(`${API_BASE}/api/despacho/enviar-pdf-fortaleza`, {
@@ -1450,7 +1450,7 @@ export default function CargaExcel({ isPasteles = false }) {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
 
-    const fecha = new Date().toISOString().split('T')[0];
+    const fecha = getFechaActualLocal();
     const fileName = isRelevos
       ? `Relevos_T6_${fecha}.xlsx`
       : isPasteles
@@ -1527,7 +1527,7 @@ export default function CargaExcel({ isPasteles = false }) {
       XLSX.utils.book_append_sheet(workbook, worksheet, tipo);
     });
 
-    const fecha = new Date().toISOString().split('T')[0];
+    const fecha = getFechaActualLocal();
     XLSX.writeFile(workbook, `Plantilla_Programacion_${fecha}.xlsx`, { cellStyles: true });
   };
 

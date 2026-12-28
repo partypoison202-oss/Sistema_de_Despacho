@@ -14,6 +14,7 @@ import GestionFaltasOperadores from './GestionFaltasOperadores';
 import ItinerarioAsistencias from './ItinerarioAsistencias';
 import ModalAsignarFechas from './ModalAsignarFechas';
 import LoaderBusAcotma from '../../components/PantallaCarga/LoaderBusAcotma';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 import PantallaCargaAcotma from '../../components/PantallaCarga/PantallaCargaAcotma';
 
 
@@ -545,7 +546,7 @@ export default function Operadores() {
           if (c.fecha_nacimiento) setFechaNacimiento(c.fecha_nacimiento);
           // Para reingreso: la fecha a mostrar debe ser la nueva fecha de reingreso (por defecto hoy)
           // La primera fecha original queda guardada intacta en el expediente del operador
-          setFechaIngreso(new Date().toISOString().split('T')[0]);
+          setFechaIngreso(getFechaActualLocal());
           if (c.fecha_contrato) setFechaContrato(String(c.fecha_contrato).substring(0, 10));
           if (c.numero_empleado) setNumeroEmpleado(String(c.numero_empleado).toUpperCase());
           setValidacionRhDaf(Boolean(c.validacion_rh_daf));

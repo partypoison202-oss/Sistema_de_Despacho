@@ -236,10 +236,13 @@ export const generarPDFInfraccion = async (datos = {}, accion = 'download') => {
     doc.setFontSize(8.5);
     doc.setFont('helvetica', 'bold');
     
-    const rawFolio = datos.folio || 'BI-2026-0001';
-    const cleanNum = rawFolio.split('-').pop() || '0001';
+    const currentYear = new Date().getFullYear();
+    const rawFolio = datos.folio || `BI-${currentYear}-0001`;
+    const folioMatch = rawFolio.match(/(\d{4})-(\d+)$/);
+    const folioYear = folioMatch ? folioMatch[1] : String(currentYear);
+    const cleanNum = folioMatch ? folioMatch[2] : (rawFolio.split('-').pop() || '0001');
     const formattedFolio = String(cleanNum).padStart(4, '0');
-    doc.text(`FOLIO: SITMAH/BI/${formattedFolio}/2026`, pageW - margin, y + 2, { align: 'right' });
+    doc.text(`FOLIO: SITMAH/BI/${formattedFolio}/${folioYear}`, pageW - margin, y + 2, { align: 'right' });
 
     y += 4;
 
@@ -261,11 +264,15 @@ export const generarPDFInfraccion = async (datos = {}, accion = 'download') => {
     doc.rect(margin, y, contentW, 16, 'S');
 
     // Parsear fecha y hora
-    const fechaObj = datos.fecha ? new Date(datos.fecha) : new Date();
+    const fechaObj = datos.fecha
+      ? (typeof datos.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(datos.fecha.trim())
+          ? new Date(`${datos.fecha.trim()}T00:00:00`)
+          : new Date(datos.fecha))
+      : new Date();
     const dia = String(fechaObj.getDate()).padStart(2, '0');
     const meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const mesNombre = meses[fechaObj.getMonth()] || 'julio';
-    const anio = fechaObj.getFullYear() || 2026;
+    const anio = !Number.isNaN(fechaObj.getFullYear()) ? fechaObj.getFullYear() : currentYear;
     const fechaTexto = `${dia} de ${mesNombre} de ${anio}`;
     const horaTexto = datos.hora || '12:00';
 
@@ -645,7 +652,7 @@ export const generarPDFInfraccion = async (datos = {}, accion = 'download') => {
     doc.text(legalFooterVIII, pageW / 2, y + 29.5, { align: 'center', maxWidth: contentW - 6 });
 
     // Acciones de salida
-    const cleanFolio = (datos.folio || 'BI-2026-0001').replace(/[/\\?%*:|"<>]/g, '_');
+    const cleanFolio = rawFolio.replace(/[/\\?%*:|"<>]/g, '_');
     const filename = `${cleanFolio}.pdf`;
 
     // ── ANEXO FOTOGRÁFICO ──────────────────────────────────────────

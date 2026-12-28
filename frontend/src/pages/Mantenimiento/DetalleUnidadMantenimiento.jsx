@@ -17,6 +17,7 @@ import MaintenanceReportWizard from '../../components/Mantenimiento/MaintenanceR
 import API_BASE from '../../config/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '../../context/AuthContext';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 
 const MESES_ABREV = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
 const getMesActualAbrev = () => MESES_ABREV[new Date().getMonth()];
@@ -715,7 +716,7 @@ export default function DetalleUnidadMantenimiento() {
     try {
       const token = getToken();
       if (!token) return;
-      const today = new Date().toISOString().split('T')[0];
+      const today = getFechaActualLocal();
       const res = await fetch(`${API_BASE}/api/checklists?period=daily&date=${today}&economico=${ecoNumber}`, {
         headers: { Authorization: `Bearer ${token}` },
       });

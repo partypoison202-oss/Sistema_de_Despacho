@@ -9,6 +9,7 @@ import { formatAccion, getAccionBadgeStyle, DetalleOperacion, formatDetallesText
 import HistorialSearchBar from './HistorialSearchBar';
 import AppleDatePicker from '../Mantenimiento/components/AppleDatePicker';
 import LoaderBusAcotma from '../../components/PantallaCarga/LoaderBusAcotma';
+import { formatFechaLocal } from '../../utils/itinerarioUtils';
 import './Historial.css';
 
 export default function HistorialMantenimiento() {
@@ -208,7 +209,7 @@ export default function HistorialMantenimiento() {
     try {
       const d = new Date(val);
       if (!isNaN(d.getTime())) {
-        return d.toISOString().slice(0, 10);
+        return formatFechaLocal(d);
       }
     } catch (e) {}
     return '';
