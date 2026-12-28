@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import Swal from 'sweetalert2';
 import { generarPDFVigenciasOperadores } from '../../utils/generarPDFVigenciasOperadores';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 
 const MS_POR_DIA = 86400000;
 const ITEMS_POR_PAGINA = 25;
@@ -500,7 +501,7 @@ export default function ReporteriaVigencias({ conductores = [] }) {
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Vigencias');
 
-      const fechaArchivo = new Date().toISOString().slice(0, 10);
+      const fechaArchivo = getFechaActualLocal();
       const sufijoTipo =
         tipoDocumento === 'licencia'
           ? 'Licencias'

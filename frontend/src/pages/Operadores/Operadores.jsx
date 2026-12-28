@@ -18,6 +18,7 @@ import ReporteriaVigencias from './ReporteriaVigencias';
 import ModalAsignarFechas from './ModalAsignarFechas';
 import ModalCapacitacionesConductor from './ModalCapacitacionesConductor';
 import LoaderBusAcotma from '../../components/PantallaCarga/LoaderBusAcotma';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 import PantallaCargaAcotma from '../../components/PantallaCarga/PantallaCargaAcotma';
 
 
@@ -557,7 +558,7 @@ export default function Operadores() {
           if (c.fecha_nacimiento) setFechaNacimiento(c.fecha_nacimiento);
           // Para reingreso: la fecha a mostrar debe ser la nueva fecha de reingreso (por defecto hoy)
           // La primera fecha original queda guardada intacta en el expediente del operador
-          setFechaIngreso(new Date().toISOString().split('T')[0]);
+          setFechaIngreso(getFechaActualLocal());
           if (c.fecha_contrato) setFechaContrato(String(c.fecha_contrato).substring(0, 10));
           if (c.numero_empleado) setNumeroEmpleado(String(c.numero_empleado).toUpperCase());
           setValidacionRhDaf(Boolean(c.validacion_rh_daf));
@@ -609,7 +610,7 @@ export default function Operadores() {
   const [detailsType, setDetailsType] = useState(''); // 'amonestaciones' or 'reconocimientos'
   const [detailsConductor, setDetailsConductor] = useState(null);
   const [newDetailMotivo, setNewDetailMotivo] = useState('');
-  const [newSiniestroFecha, setNewSiniestroFecha] = useState(() => new Date().toISOString().split('T')[0]);
+  const [newSiniestroFecha, setNewSiniestroFecha] = useState(() => getFechaActualLocal());
   const [newSiniestroTipo, setNewSiniestroTipo] = useState('Choque');
   const [newSiniestroTipoCustom, setNewSiniestroTipoCustom] = useState('');
   const [newSiniestroResponsabilidad, setNewSiniestroResponsabilidad] = useState('CONDUCTOR');
@@ -686,7 +687,7 @@ export default function Operadores() {
     setDetailsType(type);
     setDetailsConductor(c);
     setNewDetailMotivo('');
-    setNewSiniestroFecha(new Date().toISOString().split('T')[0]);
+    setNewSiniestroFecha(getFechaActualLocal());
     setNewSiniestroTipo('Choque');
     setNewSiniestroTipoCustom('');
     setNewSiniestroResponsabilidad('CONDUCTOR');
@@ -719,7 +720,7 @@ export default function Operadores() {
 
       newDetail = {
         id: Date.now(),
-        fecha: newSiniestroFecha || new Date().toISOString().split('T')[0],
+        fecha: newSiniestroFecha || getFechaActualLocal(),
         tipo: tipoFinal,
         tipo_label: tipoFinal,
         responsabilidad: newSiniestroResponsabilidad,

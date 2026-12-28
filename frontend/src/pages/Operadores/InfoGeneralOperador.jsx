@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import Swal from 'sweetalert2';
 import API_BASE from '../../config/api';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 
 const ETIQUETAS_TIPO_SINIESTRO = {
   ACCIDENTE: 'Accidente Vial',
@@ -966,7 +967,7 @@ export default function InfoGeneralOperador({ conductores, initialConductorId = 
   const [metricModal, setMetricModal] = useState(null);
   const [siniestroExpandidoId, setSiniestroExpandidoId] = useState(null);
   const [segForm, setSegForm] = useState({
-    fecha: new Date().toISOString().slice(0, 10),
+    fecha: getFechaActualLocal(),
     accion: '',
     estatus_nuevo: '',
     nota: '',
@@ -1085,7 +1086,7 @@ export default function InfoGeneralOperador({ conductores, initialConductorId = 
       if (!res.ok) throw new Error(json?.error || json?.message || 'No se pudo registrar el seguimiento.');
 
       setSegForm({
-        fecha: new Date().toISOString().slice(0, 10),
+        fecha: getFechaActualLocal(),
         accion: '',
         estatus_nuevo: json.estatus_seguimiento || '',
         nota: '',
@@ -1699,7 +1700,7 @@ export default function InfoGeneralOperador({ conductores, initialConductorId = 
                       onClick={() => {
                         setSiniestroExpandidoId((prev) => (prev === sin.key ? null : sin.key));
                         setSegForm({
-                          fecha: new Date().toISOString().slice(0, 10),
+                          fecha: getFechaActualLocal(),
                           accion: '',
                           estatus_nuevo: sin.estatus_seguimiento || '',
                           nota: '',

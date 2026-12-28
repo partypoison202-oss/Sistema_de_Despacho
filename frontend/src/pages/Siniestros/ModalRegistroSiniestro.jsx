@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Swal from 'sweetalert2';
 import API_BASE from '../../config/api';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 
 const TIPOS_EVENTO = [
   { value: 'ACCIDENTE', label: 'Accidente Vial' },
@@ -76,7 +77,7 @@ function normalizarTexto(texto) {
 }
 
 function buildInitialForm(eventoEditar) {
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = getFechaActualLocal();
   const ahora = new Date().toTimeString().slice(0, 5);
 
   if (!eventoEditar) {

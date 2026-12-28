@@ -180,10 +180,25 @@ class InfraccionController extends Controller
 
         $user = $request->user();
 
-        // Generar Folio Único de Infracción (ej: INF-2026-0001)
+        // Generar Folio Único de Infracción (ej: INF-2027-0001)
         $year = date('Y');
-        $countYear = Infraccion::whereYear('created_at', $year)->count() + 1;
-        $folio = sprintf('INF-%s-%04d', $year, $countYear);
+        $prefix = "INF-{$year}-";
+        $ultimoFolio = Infraccion::where('folio', 'like', "{$prefix}%")
+            ->orderByRaw('LENGTH(folio) DESC, folio DESC')
+            ->value('folio');
+
+        $nextSeq = 1;
+        if ($ultimoFolio && preg_match('/-(\d+)$/', $ultimoFolio, $matches)) {
+            $nextSeq = ((int) $matches[1]) + 1;
+        } else {
+            $nextSeq = Infraccion::whereYear('created_at', $year)->count() + 1;
+        }
+
+        $folio = sprintf('INF-%s-%04d', $year, $nextSeq);
+        while (Infraccion::where('folio', $folio)->exists()) {
+            $nextSeq++;
+            $folio = sprintf('INF-%s-%04d', $year, $nextSeq);
+        }
 
         $img1 = $request->file('imagen_1') ? $request->file('imagen_1')->store('infracciones', 'public') : null;
         $img2 = $request->file('imagen_2') ? $request->file('imagen_2')->store('infracciones', 'public') : null;

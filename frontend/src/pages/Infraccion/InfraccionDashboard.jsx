@@ -9,6 +9,7 @@ import API_BASE from '../../config/api';
 import { AuthContext } from "../../context/AuthContext";
 import { generarPDFInfraccion } from "../../utils/generarPDFInfraccion";
 import InfraccionStats from './components/InfraccionStats';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 import './Infraccion.css';
 
 const UMA_VALOR_2026 = 108.57; // Valor de referencia UMA para cálculo visual en pesos
@@ -107,7 +108,7 @@ const InfraccionDashboard = () => {
   // -------------------------------------------------------------
   // ESTADOS DEL FORMULARIO 1: ACTA DE AMONESTACIÓN (Primera Incursión)
   // -------------------------------------------------------------
-  const [fechaAmonestacion, setFechaAmonestacion] = useState(() => new Date().toISOString().split('T')[0]);
+  const [fechaAmonestacion, setFechaAmonestacion] = useState(() => getFechaActualLocal());
   const [lugarAmonestacion, setLugarAmonestacion] = useState('Pachuca de Soto, Estado de Hidalgo');
   const [entidadFederativa, setEntidadFederativa] = useState('Hidalgo');
   const [marca, setMarca] = useState('');
@@ -124,7 +125,7 @@ const InfraccionDashboard = () => {
   // -------------------------------------------------------------
   // ESTADOS DEL FORMULARIO 2: BOLETA DE INFRACCIÓN (Reincidencia)
   // -------------------------------------------------------------
-  const [infFechaExpedicion, setInfFechaExpedicion] = useState(() => new Date().toISOString().split('T')[0]);
+  const [infFechaExpedicion, setInfFechaExpedicion] = useState(() => getFechaActualLocal());
   const [infHoraIntervencion, setInfHoraIntervencion] = useState(() => {
     const d = new Date();
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -352,7 +353,7 @@ const InfraccionDashboard = () => {
     setTipoFormulario(null);
 
     // Reset Amonestación
-    setFechaAmonestacion(new Date().toISOString().split('T')[0]);
+    setFechaAmonestacion(getFechaActualLocal());
     setLugarAmonestacion('Pachuca de Soto, Estado de Hidalgo');
     setEntidadFederativa('Hidalgo');
     setMarca('');
@@ -367,7 +368,7 @@ const InfraccionDashboard = () => {
     setFirmaConductor('');
 
     // Reset Infracción
-    setInfFechaExpedicion(new Date().toISOString().split('T')[0]);
+    setInfFechaExpedicion(getFechaActualLocal());
     setInfHoraIntervencion(() => {
       const d = new Date();
       return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -493,7 +494,7 @@ const InfraccionDashboard = () => {
 
       // Preparar datos para el PDF
       const datosParaPDF = {
-        folio: data.infraccion?.folio || 'BI-2026-0001',
+        folio: data.infraccion?.folio || `BI-${new Date().getFullYear()}-0001`,
         fecha: infFechaExpedicion,
         hora: infHoraIntervencion,
         municipio: infMunicipio,

@@ -3,6 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer,
   PieChart, Pie, Cell
 } from 'recharts';
+import { formatFechaLocal } from '../../utils/itinerarioUtils';
 
 // Paleta de colores Premium
 const COLORS = ['#6b1d33', '#c5a059', '#1e293b', '#64748b', '#3b82f6', '#10b981', '#f59e0b', '#ef4444'];
@@ -253,8 +254,8 @@ export default function EstadisticasOperadores({ conductores = [] }) {
                     setRangoFaltas(val);
                     if (['FECHA_DIA', 'FECHA_MES', 'FECHA_AÑO'].includes(val)) {
                       const d = new Date();
-                      if (val === 'FECHA_DIA') setFechaSeleccionada(d.toISOString().split('T')[0]);
-                      if (val === 'FECHA_MES') setFechaSeleccionada(d.toISOString().slice(0, 7));
+                      if (val === 'FECHA_DIA') setFechaSeleccionada(formatFechaLocal(d));
+                      if (val === 'FECHA_MES') setFechaSeleccionada(formatFechaLocal(d).slice(0, 7));
                       if (val === 'FECHA_AÑO') setFechaSeleccionada(d.getFullYear().toString());
                     } else {
                       setFechaSeleccionada('');

@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import stmLogo from '../assets/logo-stm.webp';
+import { getFechaActualLocal } from './itinerarioUtils';
 
 const cargarLogoTransparente = (src) =>
   new Promise((resolve) => {
@@ -183,6 +184,6 @@ export const generarPDFSiniestros = async ({ eventos, resumen, periodoLabel, fil
     pdf.text(`Página ${i} de ${totalPages}`, pageW - marginX, pageH - 6, { align: 'right' });
   }
 
-  const fechaArchivo = new Date().toISOString().slice(0, 10);
+  const fechaArchivo = getFechaActualLocal();
   pdf.save(`Reporte_Siniestros_${fechaArchivo}.pdf`);
 };

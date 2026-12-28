@@ -6,8 +6,9 @@ import AppleDatePicker from '../Mantenimiento/components/AppleDatePicker';
 export default function GeneracionGafete({ conductores }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedConductor, setSelectedConductor] = useState(null);
-  const [fechaExpedicion, setFechaExpedicion] = useState('2026-01-01');
-  const [fechaVigencia, setFechaVigencia] = useState('2026-12-01');
+  const anioActual = new Date().getFullYear();
+  const [fechaExpedicion, setFechaExpedicion] = useState(`${anioActual}-01-01`);
+  const [fechaVigencia, setFechaVigencia] = useState(`${anioActual}-12-01`);
   const [qrImageError, setQrImageError] = useState(false);
 
   useEffect(() => {

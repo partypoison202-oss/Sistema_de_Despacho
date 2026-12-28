@@ -1,6 +1,7 @@
 // src/pages/Encierro/DetalleUnidadEncierro.jsx
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 
 const LiveClockAcople = ({ horaCongelada }) => {
   const [ahora, setAhora] = useState(new Date());
@@ -579,7 +580,7 @@ export default function DetalleUnidadEncierro() {
     try {
       const token = getToken();
       if (!token) return;
-      const today = new Date().toISOString().split('T')[0];
+      const today = getFechaActualLocal();
       const res = await fetch(`${API_BASE}/api/checklists?period=daily&date=${today}&economico=${ecoNumber}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });

@@ -9,6 +9,7 @@ import {
   obtenerCapacitacionesConductor,
   toTitleCase,
 } from '../../utils/generarPDFExpedienteConductor';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 
 const OPCIONES_HORAS_RAPIDAS = [1, 2, 3, 4, 6, 8];
 
@@ -21,7 +22,7 @@ export default function ModalCapacitacionesConductor({
   onSaved,
   canEdit = true,
 }) {
-  const hoyIso = () => new Date().toISOString().split('T')[0];
+  const hoyIso = () => getFechaActualLocal();
 
   const [items, setItems] = useState([]);
   const [fecha, setFecha] = useState(initialFecha || hoyIso());
