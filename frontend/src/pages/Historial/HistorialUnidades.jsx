@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import Swal from 'sweetalert2';
 import API_BASE from '../../config/api';
 import AppleDatePicker from '../Mantenimiento/components/AppleDatePicker';
+import { formatFechaLocal, getFechaActualLocal } from '../../utils/itinerarioUtils';
 
 const TIPOS_UNIDAD = ['TODOS', 'URBANUSS', 'ZAFIRO', 'VAGONETA', 'ORION'];
 
@@ -70,9 +71,9 @@ export default function HistorialUnidades() {
   const [desde, setDesde] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 30);
-    return d.toISOString().split('T')[0];
+    return formatFechaLocal(d);
   });
-  const [hasta, setHasta] = useState(() => new Date().toISOString().split('T')[0]);
+  const [hasta, setHasta] = useState(() => getFechaActualLocal());
   const [presetFecha, setPresetFecha] = useState('30_DIAS');
 
   // 3. Filtros Operativos
@@ -128,7 +129,7 @@ export default function HistorialUnidades() {
   const aplicarAtajoFecha = (tipo) => {
     setPresetFecha(tipo);
     const hoy = new Date();
-    const hoyStr = hoy.toISOString().split('T')[0];
+    const hoyStr = formatFechaLocal(hoy);
     setHasta(hoyStr);
 
     if (tipo === 'HOY') {
@@ -136,23 +137,23 @@ export default function HistorialUnidades() {
     } else if (tipo === '7_DIAS') {
       const d = new Date();
       d.setDate(d.getDate() - 7);
-      setDesde(d.toISOString().split('T')[0]);
+      setDesde(formatFechaLocal(d));
     } else if (tipo === '15_DIAS') {
       const d = new Date();
       d.setDate(d.getDate() - 15);
-      setDesde(d.toISOString().split('T')[0]);
+      setDesde(formatFechaLocal(d));
     } else if (tipo === '30_DIAS') {
       const d = new Date();
       d.setDate(d.getDate() - 30);
-      setDesde(d.toISOString().split('T')[0]);
+      setDesde(formatFechaLocal(d));
     } else if (tipo === 'ESTE_MES') {
       const inicioMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
-      setDesde(inicioMes.toISOString().split('T')[0]);
+      setDesde(formatFechaLocal(inicioMes));
     } else if (tipo === 'MES_ANTERIOR') {
       const inicioMesAnt = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
       const finMesAnt = new Date(hoy.getFullYear(), hoy.getMonth(), 0);
-      setDesde(inicioMesAnt.toISOString().split('T')[0]);
-      setHasta(finMesAnt.toISOString().split('T')[0]);
+      setDesde(formatFechaLocal(inicioMesAnt));
+      setHasta(formatFechaLocal(finMesAnt));
     }
   };
 
@@ -529,7 +530,7 @@ export default function HistorialUnidades() {
     window.print();
   };
 
-  const hoyStr = new Date().toISOString().split('T')[0];
+  const hoyStr = getFechaActualLocal();
 
   // Renderizador del Timeline Gráfico de Turno de 24h (Limpio y sin ruido de texto)
   const renderShiftTimeline = (item) => {
