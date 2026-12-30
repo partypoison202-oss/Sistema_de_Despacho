@@ -699,7 +699,7 @@ export default function HistorialConductorIndividual() {
               { id: '30_DIAS', label: 'Últimos 30 días' },
               { id: 'ESTE_MES', label: 'Este Mes' },
               { id: 'MES_ANTERIOR', label: 'Mes Anterior' },
-              { id: 'ANIO_ACTUAL', label: 'Año 2026' }
+              { id: 'ANIO_ACTUAL', label: `Año ${new Date().getFullYear()}` }
             ].map(r => (
               <button
                 key={r.id}

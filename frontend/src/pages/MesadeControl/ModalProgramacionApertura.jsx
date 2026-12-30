@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useQuery } from '@tanstack/react-query';
 import { compareRutas } from '../../utils/rutaUtils';
 import API_BASE from '../../config/api';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 import './ModalProgramacionApertura.css';
 
 export default function ModalProgramacionApertura({
@@ -63,7 +64,7 @@ export default function ModalProgramacionApertura({
   };
 
   const unidades = respuesta?.unidades || [];
-  const fechaHoy = respuesta?.fecha || new Date().toISOString().split('T')[0];
+  const fechaHoy = respuesta?.fecha || getFechaActualLocal();
 
   // Rutas únicas disponibles para filtrar
   const rutasDisponibles = useMemo(() => {

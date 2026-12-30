@@ -11,6 +11,8 @@ use App\Http\Controllers\ChecklistController;
 use App\Http\Controllers\API\PlataformaController;
 use App\Http\Controllers\API\TitanController;
 use App\Http\Controllers\API\TitanReporteController;
+use App\Http\Controllers\API\SiniestroController;
+use App\Http\Controllers\API\AtencionMedicaController;
 use App\Http\Controllers\API\MantenimientoReporteController;
 use App\Http\Controllers\API\ReservaController;
 use App\Http\Controllers\API\HistorialOperativoController;
@@ -368,6 +370,31 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/titan/historico', [TitanController::class, 'getAllReportes']);
     Route::post('/titan/reporte', [TitanController::class, 'guardarReporte']);
     Route::get('/titan/{usuarioId}/reportes', [TitanReporteController::class, 'reportesPorTitan']);
+
+    // Rutas para SINIESTROS (Consulta analítica, registro detallado, seguimiento y antecedentes)
+    Route::get('/siniestros/dashboard', [SiniestroController::class, 'dashboard']);
+    Route::get('/siniestros/catalogos', [SiniestroController::class, 'catalogos']);
+    Route::get('/siniestros/conductor/{conductorId}', [SiniestroController::class, 'antecedentesConductor']);
+    Route::post('/siniestros', [SiniestroController::class, 'store']);
+    Route::put('/siniestros/{id}', [SiniestroController::class, 'update']);
+    Route::post('/siniestros/{id}', [SiniestroController::class, 'update']); // Soporta multipart/form-data con fotos
+    Route::delete('/siniestros/{id}', [SiniestroController::class, 'destroy']);
+    Route::post('/siniestros/{id}/seguimientos', [SiniestroController::class, 'agregarSeguimiento']);
+
+    // Rutas para ATENCIÓN MÉDICA
+    Route::get('/atencion-medica', [AtencionMedicaController::class, 'index']);
+    Route::get('/atencion-medica/catalogos', [AtencionMedicaController::class, 'catalogos']);
+    Route::post('/atencion-medica/pacientes', [AtencionMedicaController::class, 'storePaciente']);
+    Route::put('/atencion-medica/pacientes/{id}', [AtencionMedicaController::class, 'updatePaciente']);
+    Route::delete('/atencion-medica/pacientes/{id}', [AtencionMedicaController::class, 'destroyPaciente']);
+    Route::get('/atencion-medica/pacientes/{id}/seguimientos', [AtencionMedicaController::class, 'indexSeguimientos']);
+    Route::post('/atencion-medica/pacientes/{id}/seguimientos', [AtencionMedicaController::class, 'storeSeguimiento']);
+    Route::delete('/atencion-medica/seguimientos/{id}', [AtencionMedicaController::class, 'destroySeguimiento']);
+    Route::get('/atencion-medica/citas', [AtencionMedicaController::class, 'indexCitas']);
+    Route::post('/atencion-medica/citas', [AtencionMedicaController::class, 'storeCita']);
+    Route::put('/atencion-medica/citas/{id}', [AtencionMedicaController::class, 'updateCita']);
+    Route::delete('/atencion-medica/citas/{id}', [AtencionMedicaController::class, 'destroyCita']);
+    Route::get('/atencion-medica/restricciones-activas', [AtencionMedicaController::class, 'restriccionesActivas']);
 
     // Rutas para PLATAFORMA
     Route::post('/plataforma/movimiento', [PlataformaController::class, 'registrarMovimiento']);

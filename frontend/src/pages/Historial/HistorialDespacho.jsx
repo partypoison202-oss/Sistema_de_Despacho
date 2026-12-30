@@ -7,6 +7,7 @@ import { formatAccion, getAccionBadgeStyle, DetalleOperacion, formatDetallesText
 import HistorialSearchBar from './HistorialSearchBar';
 import AppleDatePicker from '../Mantenimiento/components/AppleDatePicker';
 import LoaderBusAcotma from '../../components/PantallaCarga/LoaderBusAcotma';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 import './Historial.css';
 
 export default function HistorialDespacho() {
@@ -37,7 +38,7 @@ export default function HistorialDespacho() {
     if (fechas.length > 0 && !selectedFecha) {
       setSelectedFecha(fechas[0]);
     } else if (!selectedFecha) {
-      setSelectedFecha(new Date().toISOString().split('T')[0]);
+      setSelectedFecha(getFechaActualLocal());
     }
   }, [fechas, selectedFecha]);
 

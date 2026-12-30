@@ -41,6 +41,8 @@ class Conductor extends Model
         'apellidos',
         'tarjeton',
         'tipo_tarjeton',
+        'expedicion_tarjeton',
+        'vencimiento_tarjeton',
         'estado_servicio',
         'estatus',
         'ultima_capacitacion',
@@ -55,6 +57,7 @@ class Conductor extends Model
         'permisos',
         'evaluacion',
         'observaciones',
+        'numero_licencia',
         'vigencia_licencia',
         'sexo',
         'fecha_nacimiento',
@@ -77,7 +80,8 @@ class Conductor extends Model
         'descansos_detalle',
         'vacaciones_detalle',
         'incapacidades_detalle',
-        'asistencias_detalle'
+        'asistencias_detalle',
+        'capacitaciones_detalle'
     ];
 
     protected $casts = [
@@ -92,6 +96,7 @@ class Conductor extends Model
         'vacaciones_detalle' => 'array',
         'incapacidades_detalle' => 'array',
         'asistencias_detalle' => 'array',
+        'capacitaciones_detalle' => 'array',
     ];
 
     public function setTarjetonAttribute($value)

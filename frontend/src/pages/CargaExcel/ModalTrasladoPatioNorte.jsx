@@ -71,7 +71,7 @@ export default function ModalTrasladoPatioNorte({ isOpen, onClose, previewData, 
     doc.setTextColor(50, 50, 50);
     const fecha = new Date().toLocaleDateString('es-MX', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
     doc.text(`Fecha: ${fecha}`, 14, 35);
-    
+
     doc.setFontSize(12);
     doc.setFont('helvetica', 'bold');
     doc.text(`Unidad de Traslado Designada: ECO ${unidadSeleccionada}`, 14, 45);
@@ -127,12 +127,12 @@ export default function ModalTrasladoPatioNorte({ isOpen, onClose, previewData, 
             Selecciona la unidad encargada del traslado:
           </label>
           <div style={{ position: 'relative', width: '100%' }}>
-            <div 
+            <div
               onClick={() => setIsDropdownOpen(!isDropdownOpen)}
               style={{
                 width: '100%', padding: '0.75rem', borderRadius: '4px',
                 border: '1px solid #cbd5e0', fontSize: '1rem', color: '#2d3748',
-                background: 'white', cursor: 'pointer', display: 'flex', 
+                background: 'white', cursor: 'pointer', display: 'flex',
                 justifyContent: 'space-between', alignItems: 'center'
               }}
             >
@@ -141,17 +141,17 @@ export default function ModalTrasladoPatioNorte({ isOpen, onClose, previewData, 
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7"></path>
               </svg>
             </div>
-            
+
             {isDropdownOpen && (
               <div style={{
-                position: 'absolute', top: '100%', left: 0, right: 0, 
-                background: 'white', border: '1px solid #cbd5e0', 
+                position: 'absolute', top: '100%', left: 0, right: 0,
+                background: 'white', border: '1px solid #cbd5e0',
                 borderRadius: '4px', marginTop: '4px', zIndex: 10,
                 boxShadow: '0 4px 6px rgba(0,0,0,0.1)', overflow: 'hidden'
               }}>
                 <div style={{ padding: '0.5rem', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     autoFocus
                     placeholder="Buscar unidad..."
                     value={busqueda}
@@ -178,8 +178,8 @@ export default function ModalTrasladoPatioNorte({ isOpen, onClose, previewData, 
                     }
 
                     return filtradas.map((fila, idx) => (
-                      <li 
-                        key={idx} 
+                      <li
+                        key={idx}
                         onClick={() => {
                           setUnidadSeleccionada(fila.ECONOMICO);
                           setIsDropdownOpen(false);
@@ -221,7 +221,7 @@ export default function ModalTrasladoPatioNorte({ isOpen, onClose, previewData, 
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem' }}>
-          <button 
+          <button
             onClick={onClose}
             style={{
               padding: '0.75rem 1.5rem', border: '1px solid #cbd5e0',
@@ -231,7 +231,7 @@ export default function ModalTrasladoPatioNorte({ isOpen, onClose, previewData, 
           >
             Cancelar
           </button>
-          <button 
+          <button
             onClick={handleGenerarPDF}
             style={{
               padding: '0.75rem 1.5rem', border: 'none',

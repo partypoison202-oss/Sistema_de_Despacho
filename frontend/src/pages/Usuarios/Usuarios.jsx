@@ -62,6 +62,8 @@ export default function Usuarios() {
     { codigo: 'centro_control',       label: 'Monitoreo de la operación' },
     { codigo: 'historial',            label: 'Histórico de la operación' },
     { codigo: 'titan',                label: 'Inspección de operación' },
+    { codigo: 'siniestros',           label: 'Siniestros' },
+    { codigo: 'atencion_medica',      label: 'Atención Médica' },
     { codigo: 'infraccion',           label: 'Infracción' },
     { codigo: 'mesa_control',         label: 'Mesa de control' },
     { codigo: 'operadores',           label: 'Control de personas conductoras' },

@@ -76,12 +76,31 @@ const AppleDatePicker = ({ value, onChange, placeholder = "Seleccionar fecha", d
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [isOpen]);
 
-  // Scroll to selected year when switching to 'years' view
+  // Evitar que la tabla o página de atrás se mueva mientras la ventana del calendario está abierta
+  useEffect(() => {
+    if (!isOpen) return;
+    const preventOutsideScroll = (e) => {
+      if (calendarRef.current && calendarRef.current.contains(e.target)) {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener('wheel', preventOutsideScroll, { passive: false });
+    window.addEventListener('touchmove', preventOutsideScroll, { passive: false });
+    return () => {
+      window.removeEventListener('wheel', preventOutsideScroll);
+      window.removeEventListener('touchmove', preventOutsideScroll);
+    };
+  }, [isOpen]);
+
+  // Centrar año seleccionado dentro del contenedor propio sin mover el scroll de la página de atrás
   useEffect(() => {
     if (view === 'years' && yearsContainerRef.current) {
-      const selectedBtn = yearsContainerRef.current.querySelector('.selected-year');
+      const container = yearsContainerRef.current;
+      const selectedBtn = container.querySelector('.selected-year');
       if (selectedBtn) {
-        selectedBtn.scrollIntoView({ block: 'center', behavior: 'instant' });
+        container.scrollTop =
+          selectedBtn.offsetTop - container.clientHeight / 2 + selectedBtn.clientHeight / 2;
       }
     }
   }, [view]);

@@ -7,6 +7,7 @@ import Swal from 'sweetalert2';
 
 import IOSTimePicker from './IOSTimePicker';
 import { AuthContext } from '../../../context/AuthContext';
+import { getFechaActualLocal } from '../../../utils/itinerarioUtils';
 
 const LiveClockSalida = ({ horaCongelada }) => {
   const [ahora, setAhora] = useState(new Date());
@@ -466,7 +467,7 @@ export default function UnitInfoPanel({
     try {
       const token = (localStorage.getItem('token') || sessionStorage.getItem('token'));
       if (!token) return;
-      const today = new Date().toISOString().split('T')[0];
+      const today = getFechaActualLocal();
       const res = await fetch(`${API_BASE}/api/checklists?period=daily&date=${today}&economico=${ecoNumber}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });

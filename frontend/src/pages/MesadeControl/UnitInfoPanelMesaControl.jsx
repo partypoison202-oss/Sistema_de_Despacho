@@ -9,6 +9,7 @@ import Swal from 'sweetalert2';
 import IOSTimePicker from '../Unidades/componentsdetalleunidad/IOSTimePicker';
 import { AuthContext } from '../../context/AuthContext';
 import { useQueryClient } from '@tanstack/react-query';
+import { getFechaActualLocal } from '../../utils/itinerarioUtils';
 
 const renderConductorInfo = (cargandoDatos, getConductorDisplay, datosOperativos) => {
   if (cargandoDatos) {
@@ -725,7 +726,7 @@ export default function UnitInfoPanel({
     try {
       const token = (localStorage.getItem('token') || sessionStorage.getItem('token'));
       if (!token) return;
-      const today = new Date().toISOString().split('T')[0];
+      const today = getFechaActualLocal();
       const res = await fetch(`${API_BASE}/api/checklists?period=daily&date=${today}&economico=${ecoNumber}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
