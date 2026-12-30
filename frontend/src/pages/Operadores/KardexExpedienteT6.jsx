@@ -949,11 +949,12 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
       {previewPdfUrl && (
         <div
           className="fixed inset-0 z-[1100] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
-          onClick={handleClosePreview}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) handleClosePreview();
+          }}
         >
           <div
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
           >
             {/* Header del visor */}
             <div
@@ -1033,11 +1034,12 @@ const KardexExpedienteT6 = memo(function KardexExpedienteT6({
       {activeModal && (
         <div
           className="fixed inset-0 z-[1050] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setActiveModal(null)}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setActiveModal(null);
+          }}
         >
           <div
             className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
           >
             <div
               className="px-5 py-3.5 flex items-center justify-between text-white"

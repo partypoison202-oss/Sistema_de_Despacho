@@ -628,8 +628,9 @@ export default function ReporteriaVigencias({ conductores = [] }) {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
           {/* Tipo de documento */}
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Documento a reportar</label>
+            <label htmlFor="vigencias-tipo-doc" className="block text-xs font-semibold text-slate-600 mb-1">Documento a reportar</label>
             <select
+              id="vigencias-tipo-doc"
               value={tipoDocumento}
               onChange={(e) => {
                 setTipoDocumento(e.target.value);
@@ -645,8 +646,9 @@ export default function ReporteriaVigencias({ conductores = [] }) {
 
           {/* Estado de vigencia */}
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Estado de vigencia</label>
+            <label htmlFor="vigencias-estado" className="block text-xs font-semibold text-slate-600 mb-1">Estado de vigencia</label>
             <select
+              id="vigencias-estado"
               value={filtroEstado}
               onChange={(e) => {
                 setFiltroEstado(e.target.value);
@@ -665,8 +667,9 @@ export default function ReporteriaVigencias({ conductores = [] }) {
 
           {/* Ventana por vencer */}
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Alerta &ldquo;Por vencer&rdquo;</label>
+            <label htmlFor="vigencias-umbral" className="block text-xs font-semibold text-slate-600 mb-1">Alerta &ldquo;Por vencer&rdquo;</label>
             <select
+              id="vigencias-umbral"
               value={umbralDias}
               onChange={(e) => {
                 setUmbralDias(Number(e.target.value));
@@ -683,8 +686,9 @@ export default function ReporteriaVigencias({ conductores = [] }) {
 
           {/* Tipo tarjetón */}
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Tipo de tarjetón</label>
+            <label htmlFor="vigencias-tarjeton" className="block text-xs font-semibold text-slate-600 mb-1">Tipo de tarjetón</label>
             <select
+              id="vigencias-tarjeton"
               value={filtroTipoTarjeton}
               onChange={(e) => {
                 setFiltroTipoTarjeton(e.target.value);
@@ -700,8 +704,9 @@ export default function ReporteriaVigencias({ conductores = [] }) {
 
           {/* Ordenar por */}
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Ordenar por</label>
+            <label htmlFor="vigencias-orden" className="block text-xs font-semibold text-slate-600 mb-1">Ordenar por</label>
             <select
+              id="vigencias-orden"
               value={ordenarPor}
               onChange={(e) => {
                 setOrdenarPor(e.target.value);

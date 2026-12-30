@@ -1696,6 +1696,8 @@ export default function InfoGeneralOperador({ conductores, initialConductorId = 
                     className="border border-gray-200 rounded-xl overflow-hidden bg-gray-50/40"
                   >
                     <div
+                      role="button"
+                      tabIndex={0}
                       className="p-3.5 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 cursor-pointer hover:bg-gray-50/80 transition-colors"
                       onClick={() => {
                         setSiniestroExpandidoId((prev) => (prev === sin.key ? null : sin.key));
@@ -1705,6 +1707,18 @@ export default function InfoGeneralOperador({ conductores, initialConductorId = 
                           estatus_nuevo: sin.estatus_seguimiento || '',
                           nota: '',
                         });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSiniestroExpandidoId((prev) => (prev === sin.key ? null : sin.key));
+                          setSegForm({
+                            fecha: getFechaActualLocal(),
+                            accion: '',
+                            estatus_nuevo: sin.estatus_seguimiento || '',
+                            nota: '',
+                          });
+                        }
                       }}
                     >
                       <div className="min-w-0 space-y-1">

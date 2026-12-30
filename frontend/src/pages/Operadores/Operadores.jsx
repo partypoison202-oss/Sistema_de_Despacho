@@ -2359,16 +2359,17 @@ export default function Operadores() {
               <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Documentación (Tarjetón y Licencia)</h3>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Expedición de Tarjetón</label>
+                  <span className="form-label">Expedición de Tarjetón</span>
                   <AppleDatePicker value={expedicionTarjeton} onChange={setExpedicionTarjeton} disableFuture={false} disablePast={false} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Vencimiento de Tarjetón</label>
+                  <span className="form-label">Vencimiento de Tarjetón</span>
                   <AppleDatePicker value={vencimientoTarjeton} onChange={setVencimientoTarjeton} disableFuture={false} disablePast={false} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Número de Licencia</label>
+                  <label htmlFor="add-numero-licencia" className="form-label">Número de Licencia</label>
                   <input
+                    id="add-numero-licencia"
                     type="text"
                     className="modal-input"
                     style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }}
@@ -2379,7 +2380,7 @@ export default function Operadores() {
                   />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Vencimiento de Licencia</label>
+                  <span className="form-label">Vencimiento de Licencia</span>
                   <AppleDatePicker value={vigenciaLicencia} onChange={setVigenciaLicencia} disableFuture={false} disablePast={false} />
                 </div>
               </div>
@@ -2400,7 +2401,7 @@ export default function Operadores() {
                   />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Fecha de Contrato</label>
+                  <span className="form-label">Fecha de Contrato</span>
                   <AppleDatePicker value={fechaContrato} onChange={setFechaContrato} disableFuture={false} disablePast={false} />
                 </div>
               </div>
@@ -2746,16 +2747,17 @@ export default function Operadores() {
               <h3 style={{ marginTop: '1rem', marginBottom: '0.5rem', color: '#6A1B29', fontSize: '1.05rem', borderBottom: '1px solid #ddd', paddingBottom: '0.3rem' }}>Documentación (Tarjetón y Licencia)</h3>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Expedición de Tarjetón</label>
+                  <span className="form-label">Expedición de Tarjetón</span>
                   <AppleDatePicker value={expedicionTarjeton} onChange={setExpedicionTarjeton} disableFuture={false} disablePast={false} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Vencimiento de Tarjetón</label>
+                  <span className="form-label">Vencimiento de Tarjetón</span>
                   <AppleDatePicker value={vencimientoTarjeton} onChange={setVencimientoTarjeton} disableFuture={false} disablePast={false} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Número de Licencia</label>
+                  <label htmlFor="edit-numero-licencia" className="form-label">Número de Licencia</label>
                   <input
+                    id="edit-numero-licencia"
                     type="text"
                     className="modal-input"
                     style={{ width: '100%', padding: '0.6rem', textTransform: 'uppercase' }}
@@ -2766,7 +2768,7 @@ export default function Operadores() {
                   />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Vencimiento de Licencia</label>
+                  <span className="form-label">Vencimiento de Licencia</span>
                   <AppleDatePicker value={vigenciaLicencia} onChange={setVigenciaLicencia} disableFuture={false} disablePast={false} />
                 </div>
               </div>
@@ -2787,7 +2789,7 @@ export default function Operadores() {
                   />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Fecha de Contrato</label>
+                  <span className="form-label">Fecha de Contrato</span>
                   <AppleDatePicker value={fechaContrato} onChange={setFechaContrato} disableFuture={false} disablePast={false} />
                 </div>
               </div>
@@ -3015,8 +3017,9 @@ export default function Operadores() {
 
                       {newSiniestroTipo === 'Otro' && (
                         <div className="form-group" style={{ marginBottom: '0.75rem' }}>
-                          <label className="form-label">Especificar tipo</label>
+                          <label htmlFor="detail-siniestro-tipo-custom" className="form-label">Especificar tipo</label>
                           <input
+                            id="detail-siniestro-tipo-custom"
                             type="text"
                             className="modal-input"
                             style={{ width: '100%', padding: '0.6rem' }}
@@ -3030,8 +3033,8 @@ export default function Operadores() {
                     </>
                   )}
                   <div className="form-group" style={{ marginBottom: '1rem' }}>
-                    <label className="form-label">{detailsType === 'accidentes_siniestros' ? 'Descripción / Motivo' : 'Nuevo Motivo'}</label>
-                    <input type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={newDetailMotivo} onChange={(e) => setNewDetailMotivo(e.target.value.toUpperCase())} placeholder={detailsType === 'accidentes_siniestros' ? 'Ej. Detalle de hechos y daños...' : 'Ej. Motivo del registro...'} required />
+                    <label htmlFor="detail-motivo" className="form-label">{detailsType === 'accidentes_siniestros' ? 'Descripción / Motivo' : 'Nuevo Motivo'}</label>
+                    <input id="detail-motivo" type="text" className="modal-input" style={{ width: '100%', padding: '0.6rem' }} value={newDetailMotivo} onChange={(e) => setNewDetailMotivo(e.target.value.toUpperCase())} placeholder={detailsType === 'accidentes_siniestros' ? 'Ej. Detalle de hechos y daños...' : 'Ej. Motivo del registro...'} required />
                   </div>
                   <button type="submit" className="btn-save" style={{ width: '100%', padding: '0.75rem', opacity: savingDetail ? 0.7 : 1, cursor: savingDetail ? 'wait' : 'pointer' }} disabled={savingDetail}>
                     {savingDetail ? 'Guardando registro...' : 'Agregar Registro'}

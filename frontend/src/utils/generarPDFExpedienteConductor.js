@@ -120,7 +120,7 @@ export const formatearFecha = (fechaStr, shortYear = false) => {
     }
     const iso = String(fechaStr).includes('T') ? fechaStr : `${fechaStr}T00:00:00`;
     const dt = new Date(iso);
-    if (!isNaN(dt.getTime())) {
+    if (!Number.isNaN(dt.getTime())) {
       const d = String(dt.getDate()).padStart(2, '0');
       const m = String(dt.getMonth() + 1).padStart(2, '0');
       const y = shortYear ? String(dt.getFullYear()).slice(-2) : String(dt.getFullYear());
@@ -136,7 +136,7 @@ const getTimestamp = (fechaStr) => {
   if (!fechaStr || fechaStr === 'Fecha sin registrar') return 0;
   const raw = String(fechaStr).substring(0, 10);
   const dt = new Date(`${raw}T00:00:00`);
-  return isNaN(dt.getTime()) ? 0 : dt.getTime();
+  return Number.isNaN(dt.getTime()) ? 0 : dt.getTime();
 };
 
 const limpiarDescripcion = (motivo, tipo = '') => {

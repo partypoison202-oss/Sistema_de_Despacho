@@ -324,8 +324,8 @@ export default function CargaExcel({ isPasteles = false }) {
     const mapa = {};
     for (const item of restriccionesMedicasList) {
       const raw = String(item?.tarjeton || '').trim();
-      const n = parseInt(raw, 10);
-      const tNorm = isNaN(n) ? raw : String(n);
+      const n = Number.parseInt(raw, 10);
+      const tNorm = Number.isNaN(n) ? raw : String(n);
       if (tNorm) {
         mapa[tNorm] = item;
       }

@@ -438,11 +438,13 @@ export default function ModalRegistroSiniestro({
   };
 
   return (
-    <div className="siniestros-modal-overlay" onClick={onClose}>
-      <div
-        className="siniestros-modal siniestros-modal--wide"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div
+      className="siniestros-modal-overlay"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
+      <div className="siniestros-modal siniestros-modal--wide">
         <div className="siniestros-modal__header">
           <div>
             <h3 className="m-0 text-base font-bold text-white">
@@ -528,7 +530,6 @@ export default function ModalRegistroSiniestro({
                     placeholder="Escribe el tipo de siniestro..."
                     maxLength={100}
                     required
-                    autoFocus
                   />
                 </label>
               )}

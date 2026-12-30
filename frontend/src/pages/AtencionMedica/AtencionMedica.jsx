@@ -40,9 +40,8 @@ function EstatusSwitch({ value, onChange }) {
           <button
             key={op.value}
             type="button"
-            className={`med-status-switch__btn ${
-              activo ? `active ${op.value === 'SIN_CONTROL' ? 'warn' : 'ok'}` : ''
-            }`}
+            className={`med-status-switch__btn ${activo ? `active ${op.value === 'SIN_CONTROL' ? 'warn' : 'ok'}` : ''
+              }`}
             onClick={() => onChange(op.value)}
           >
             <span className="med-dot" aria-hidden="true" />
@@ -776,9 +775,8 @@ export default function AtencionMedica() {
                 <div className="med-record__header">
                   <div className="med-record__identity">
                     <div
-                      className={`med-avatar med-avatar--lg ${
-                        estatusEdit === 'SIN_CONTROL' ? 'warn' : 'ok'
-                      }`}
+                      className={`med-avatar med-avatar--lg ${estatusEdit === 'SIN_CONTROL' ? 'warn' : 'ok'
+                        }`}
                     >
                       {obtenerIniciales(pacienteActivo.nombre)}
                     </div>
@@ -1085,8 +1083,13 @@ export default function AtencionMedica() {
 
       {/* Pop-up para agendar nueva cita para el paciente seleccionado */}
       {modalCitaAbierto && pacienteActivo && (
-        <div className="med-modal-overlay" onClick={() => setModalCitaAbierto(false)}>
-          <div className="med-modal" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="med-modal-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setModalCitaAbierto(false);
+          }}
+        >
+          <div className="med-modal">
             <div className="med-modal__header">
               <div>
                 <h3>Agendar Cita</h3>
@@ -1168,8 +1171,13 @@ export default function AtencionMedica() {
 
       {/* Pop-up para seleccionar conductores y agregarlos como pacientes */}
       {modalAgregarAbierto && (
-        <div className="med-modal-overlay" onClick={() => setModalAgregarAbierto(false)}>
-          <div className="med-modal" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="med-modal-overlay"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setModalAgregarAbierto(false);
+          }}
+        >
+          <div className="med-modal">
             <div className="med-modal__header">
               <div>
                 <h3>Seleccionar Paciente</h3>
@@ -1196,7 +1204,6 @@ export default function AtencionMedica() {
                     setConductorSeleccionado(null);
                   }}
                   placeholder="Ej. 0067 o Pérez..."
-                  autoFocus
                 />
               </div>
 

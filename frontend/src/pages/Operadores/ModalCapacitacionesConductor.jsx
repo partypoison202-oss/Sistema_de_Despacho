@@ -194,7 +194,7 @@ export default function ModalCapacitacionesConductor({
     }
 
     const horasNum = Number(horas);
-    if (!horas || isNaN(horasNum) || horasNum <= 0 || horasNum > 300) {
+    if (!horas || Number.isNaN(horasNum) || horasNum <= 0 || horasNum > 300) {
       Swal.fire('Horas inválidas', 'Ingresa una cantidad válida de horas (por ejemplo: 2, 4 u 8).', 'warning');
       return;
     }
@@ -264,11 +264,12 @@ export default function ModalCapacitacionesConductor({
       ref={overlayRef}
       className="fixed inset-0 z-[1200] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
       style={{ overscrollBehavior: 'none' }}
-      onClick={() => !saving && onClose?.()}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose?.();
+      }}
     >
       <div
         className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Encabezado institucional */}
         <div
@@ -357,9 +358,9 @@ export default function ModalCapacitacionesConductor({
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-start">
                 {/* Paso 1: Fecha */}
                 <div className="sm:col-span-5">
-                  <label className="block text-[11px] font-extrabold uppercase tracking-wide text-slate-600 mb-1.5">
+                  <span className="block text-[11px] font-extrabold uppercase tracking-wide text-slate-600 mb-1.5">
                     1. Fecha de capacitación
-                  </label>
+                  </span>
                   <AppleDatePicker
                     value={fecha}
                     onChange={(val) => setFecha(val || '')}
